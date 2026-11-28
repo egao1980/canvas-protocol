@@ -69,6 +69,25 @@
    #:validate-chart #:chart-backend #:*chart-backend* #:render-chart #:chart-node
    #:*chart-palette* #:+chart-kinds+ #:+axis-scales+
    ;; theme.lisp
-   #:*chart-palette-dark* #:chart-stylesheet #:chart-css))
+   #:*chart-palette-dark* #:chart-stylesheet #:chart-css
+   ;; component validation and slot readers (0.4.0, export only)
+   #:validate-component #:validate-column
+   #:container-component #:component-children
+   #:layout-gap #:stack-direction #:grid-columns
+   #:card-title #:card-footer
+   #:details-summary #:details-open-p
+   #:fieldset-legend
+   #:tabs-tabs #:tabs-active #:tabs-link #:tabs-content
+   #:code-block-text #:code-block-language
+   #:kv-list-pairs
+   #:badge-text #:badge-status
+   #:live-region-link #:live-region-event #:live-region-content #:live-region-swap
+   #:table-rows #:table-columns #:table-link #:table-sort #:table-page
+   #:table-page-size #:table-caption #:table-empty
+   #:form-link #:form-target #:form-swap
+   #:input-name #:input-label #:input-value #:input-required-p #:input-error
+   #:input-placeholder #:input-min #:input-max #:input-step #:input-checked-p
+   #:input-options #:input-rows #:input-accept #:input-multiple-p
+   #:submit-label #:submit-name #:submit-value))
 
 (in-package #:canvas-protocol)
