@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.3.0"
+  :version "0.4.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
   :author "egao1980"
   :license "MIT"
@@ -64,7 +64,8 @@
                (:file "theme-test")
                (:file "hx-attributes-test")
                (:file "svg-test")
-               (:file "upload-test"))
+               (:file "upload-test")
+               (:file "exports-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
