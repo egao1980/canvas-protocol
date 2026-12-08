@@ -32,12 +32,15 @@
   (:documentation "Output that would break the H8d-1 CSP (script-src 'self', style-src 'self').
 VIOLATIONS is a list of plists as returned by CSP-VIOLATIONS."))
 
-(define-condition unsafe-svg (canvas-csp-error) ()
+(define-condition unsafe-svg (canvas-csp-error)
+  ((decisions :initarg :decisions :initform nil :reader unsafe-svg-decisions))
   (:documentation "SVG-FRAGMENT found content outside its allowlist (svg.lisp). VIOLATIONS
 (CSP-ERROR-VIOLATIONS) lists each offending element or attribute in document
 order as (:kind KIND :element LOCAL-NAME :attribute QNAME-or-NIL); KIND is one of
 :inline-script :foreign-object :element :event-handler :htmx-attribute :attribute
-:external-href :css-url. Signalled with ERROR inside the restart STRIP-VIOLATIONS."))
+:external-href :css-url. Signalled with ERROR inside the restart STRIP-VIOLATIONS.
+DECISIONS (UNSAFE-SVG-DECISIONS, 0.5.0) is the policy-protocol DECISION of each
+violation, in the same order: STACK-POLICY:POLICY-PROOF-TEXT says why."))
 
 (define-condition canvas-asset-not-found (canvas-error)
   ((name :initarg :name :reader asset-error-name))

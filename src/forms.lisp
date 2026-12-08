@@ -530,24 +530,49 @@ part, ITEM itself for an uploaded-file). Any other object is a server bug -> CAN
     (t (%canvas-error "~A: an upload must be NIL, a string, a MIME part or an uploaded-file, not a ~(~A~)"
                       field (type-of item)))))
 
+;;; ACCEPT MATCHING as a policy-protocol policy (0.5.0, #10; rule
+;;; rules-and-logic). ACCEPT-POLICY entries -> a :FORBID-OVERRIDES policy with
+;;; one permit per entry, ids "accept/<entry>": ".ext" on action "filename",
+;;; resource glob "*.ext"; "type/*" on action "media-type", glob "type/*";
+;;; "type/sub" on "media-type", (:exact "type/sub"). Entries, filename and
+;;; media type are compared in lower case. The named default is a forbid
+;;; with id "accept". ACCEPT-DECISION file entries -> the permit decision of
+;;; the first request (filename, then media type) one matches, else the
+;;; media-type request's forbid; POLICY-PROOF-TEXT of it says why.
+
+(defun accept-policy (entries)
+  "The policy for the validated accept ENTRIES (see ACCEPT MATCHING above)."
+  (stack-policy:make-policy
+   :name "accept" :combining :forbid-overrides
+   :default '(forbid :id "accept")
+   :rules (loop for entry in (remove-duplicates (mapcar #'string-downcase entries)
+                                                :test #'string= :from-end t)
+                for slash = (position #\/ entry)
+                collect `(permit :id ,(%str "accept/" entry)
+                                 :action ,(if slash "media-type" "filename")
+                                 :resource ,(cond ((null slash) `(:glob ,(%str "*" entry)))
+                                                  ((string= "/*" entry :start2 slash)
+                                                   `(:glob ,entry))
+                                                  (t `(:exact ,entry)))))))
+
+(defun accept-decision (file entries)
+  "The policy-protocol DECISION on the UPLOADED-FILE FILE for the validated accept
+ENTRIES (see ACCEPT MATCHING above): its effect is :permit when one matches."
+  (let ((policy (accept-policy entries))
+        (filename (uploaded-file-filename file))
+        (decision nil))
+    (flet ((try (action value)
+             (setf decision (stack-policy:evaluate-policy
+                             policy (list :action action
+                                          :resource (string-downcase value))))
+             (eq :permit (stack-policy:decision-effect decision))))
+      (or (and filename (try "filename" filename))
+          (try "media-type" (uploaded-file-media-type file)))
+      decision)))
+
 (defun %accept-match-p (file entries)
-  "FILE matches one of the accept ENTRIES (see the file header): \".ext\" a filename
-ending in it, \"type/*\" a media type of that type, \"type/sub\" exactly; all
-case-insensitive. Plain string comparison of the normalized values."
-  (let ((filename (uploaded-file-filename file))
-        (media-type (uploaded-file-media-type file)))
-    (some (lambda (entry)
-            (let ((slash (position #\/ entry)))
-              (cond ((null slash)
-                     (and filename
-                          (>= (length filename) (length entry))
-                          (string-equal entry filename
-                                        :start2 (- (length filename) (length entry)))))
-                    ((string= "/*" entry :start2 slash)
-                     (let ((end (position #\/ media-type)))
-                       (and end (string-equal entry media-type :end1 slash :end2 end))))
-                    (t (string-equal entry media-type)))))
-          entries)))
+  "FILE matches one of the accept ENTRIES (ACCEPT-DECISION)."
+  (eq :permit (stack-policy:decision-effect (accept-decision file entries))))
 
 (defun %coerce-upload (value &key field default required max-size accept multiple)
   "COERCE-PARAM for :file. See the file header."
