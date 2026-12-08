@@ -155,7 +155,8 @@ spelled as SVG spells them.")
 ;;; Implementation. One parse, then one walk that builds the clean tree and
 ;;; collects the violations together; STRIP-VIOLATIONS returns that tree. The
 ;;; allow/deny decisions are made in exactly two places, %SVG-ELEMENT-VERDICT
-;;; and %SVG-ATTRIBUTE-VERDICT, both driven by the tables above; the walker
+;;; and %SVG-ATTRIBUTE-VERDICT, through the policies built from the tables
+;;; above (THE POLICIES); the walker
 ;;; only carries them out. Nothing from the input is interned, and output
 ;;; names come only from the tables, "href", "xml:space" / "xml:lang", or the
 ;;; aria-* / data-* patterns.
@@ -212,65 +213,185 @@ CR and LF is url(#ID), ID as in the HREF rule and without \")\"."
 (defun %svg-data-char-p (char)
   (or (%ascii-alnum-p char) (char= char #\-)))
 
-(defun %svg-element-verdict (element root-ns)
+;;; THE POLICIES (0.5.0, #10). Both decisions above are policy-protocol
+;;; policies (rule rules-and-logic), built from the tables when this file
+;;; loads, so a change to a table needs a reload. Both are :LAST-MATCH: the
+;;; last rule (policy order) that applies decides, so the rules run from the
+;;; general case to the specific one. A rule id names the verdict: "keep/..."
+;;; keeps, "drop/..." drops without a violation, and any other id is the
+;;; violation kind up to its first "/" ("inline-script" -> :INLINE-SCRIPT,
+;;; "external-href/xlink" -> :EXTERNAL-HREF). When no rule applies the named
+;;; default decides: a forbid with id "element" or "attribute".
+;;;
+;;; *SVG-ELEMENT-POLICY*: action "element", resource the local name, context
+;;;   (foreign-namespace) when the element is not in the root's namespace.
+;;; *SVG-ATTRIBUTE-POLICY*: action "attribute", resource the local name
+;;;   (the qualified name for xmlns and other-namespace attributes), context:
+;;;   (namespace K)  K one of none, xmlns, xml, xlink, other (the first that
+;;;                  fits, in the order of the ATTRIBUTES list above);
+;;;   (event-name) (htmx-name)    the no-namespace name prefixes above;
+;;;   (aria-name) (data-name)     the aria-* / data-* patterns;
+;;;   (href-ok)                   the value passes the HREF rule;
+;;;   (url-ok)                    it passes the URL rule, as parsed and as kept;
+;;;   (plain-href)                the element also has a no-namespace href.
+;;;   Each keep rule has a "css-url/..." twin with the same pattern and
+;;;   (not (url-ok)): the URL rule applies to every value about to be kept.
+;;; UNSAFE-SVG-DECISIONS: the policy-protocol DECISION of each violation, in
+;;; the VIOLATIONS order; POLICY-PROOF-TEXT of one says why.
+
+(defun %svg-keep-rules (id resource condition)
+  "A keep rule and its css-url twin."
+  (list `(permit :id ,(%str "keep/" id) :action "attribute" :resource ,resource
+                 :when ,condition)
+        `(forbid :id ,(%str "css-url/" id) :action "attribute" :resource ,resource
+                 :when (and ,condition (not ("url-ok"))))))
+
+(defun %make-svg-element-policy ()
+  (stack-policy:make-policy
+   :name "svg-elements" :combining :last-match
+   :default '(forbid :id "element")
+   :rules (append
+           (loop for name in +svg-elements+
+                 collect `(permit :id ,(%str "keep/" name) :action "element"
+                                  :resource (:exact ,name)))
+           (loop for name in +svg-dropped-elements+
+                 collect `(forbid :id ,(%str "drop/" name) :action "element"
+                                  :resource (:exact ,name)))
+           '((forbid :id "inline-script" :action "element" :resource (:exact "script"))
+             (forbid :id "foreign-object" :action "element"
+                     :resource (:exact "foreignObject"))
+             (forbid :id "element/namespace" :action "element"
+                     :when ("foreign-namespace"))))))
+
+(defun %make-svg-attribute-policy ()
+  (flet ((ns (k) `("namespace" ,k)))
+    (stack-policy:make-policy
+     :name "svg-attributes" :combining :last-match
+     :default '(forbid :id "attribute")
+     :rules
+     (append
+      ;; no namespace
+      (loop for name in +svg-attributes+
+            append (%svg-keep-rules name `(:exact ,name) (ns "none")))
+      (%svg-keep-rules "aria" "*" `(and ,(ns "none") ("aria-name")))
+      (%svg-keep-rules "data" "*" `(and ,(ns "none") ("data-name")))
+      (%svg-keep-rules "href" '(:exact "href") (ns "none"))
+      `((forbid :id "external-href" :action "attribute" :resource (:exact "href")
+                :when (and ,(ns "none") (not ("href-ok")))))
+      (loop for name in +svg-dropped-attributes+
+            collect `(forbid :id ,(%str "drop/" name) :action "attribute"
+                             :resource (:exact ,name) :when ,(ns "none")))
+      `((forbid :id "htmx-attribute" :action "attribute"
+                :when (and ,(ns "none") ("htmx-name")))
+        (forbid :id "event-handler" :action "attribute"
+                :when (and ,(ns "none") ("event-name")))
+        ;; XML namespace
+        (forbid :id "drop/xml" :action "attribute" :when ,(ns "xml")))
+      (%svg-keep-rules "xml-space" '(:exact "space") (ns "xml"))
+      (%svg-keep-rules "xml-lang" '(:exact "lang") (ns "xml"))
+      ;; XLink: checked, then a plain href wins (SVG 2)
+      `((forbid :id "drop/xlink" :action "attribute" :when ,(ns "xlink")))
+      (%svg-keep-rules "xlink-href" '(:exact "href") (ns "xlink"))
+      `((forbid :id "drop/xlink-href-shadowed" :action "attribute" :resource (:exact "href")
+                :when (and ,(ns "xlink") ("plain-href")))
+        (forbid :id "external-href/xlink" :action "attribute" :resource (:exact "href")
+                :when (and ,(ns "xlink") (not ("href-ok"))))
+        ;; namespace declarations, other namespaces
+        (forbid :id "drop/xmlns" :action "attribute" :when ,(ns "xmlns"))
+        (forbid :id "drop/other-namespace" :action "attribute" :when ,(ns "other")))))))
+
+(defparameter *svg-element-policy* (%make-svg-element-policy)
+  "The element allowlist as a policy-protocol policy (THE POLICIES above).")
+
+(defparameter *svg-attribute-policy* (%make-svg-attribute-policy)
+  "The attribute allowlist as a policy-protocol policy (THE POLICIES above).")
+
+(defun %svg-decision-verdict (decision)
+  "DECISION's verdict: :keep, :drop or the violation kind its rule id names."
+  (let* ((id (stack-policy:policy-rule-id (stack-policy:decision-rule decision)))
+         (head (subseq id 0 (position #\/ id))))
+    (cond ((string= head "keep") :keep)
+          ((string= head "drop") :drop)
+          (t (or (find-symbol (string-upcase head) :keyword)
+                 (%canvas-error "svg-fragment: unknown policy verdict ~S" id))))))
+
+(defun %svg-decide (policy action resource context cache)
+  "POLICY's decision for one request, remembered in CACHE (one SVG-FRAGMENT call)."
+  (let ((key (list* action resource context)))
+    (or (gethash key cache)
+        (setf (gethash key cache)
+              (stack-policy:evaluate-policy
+               policy (list :action action :resource resource :context context))))))
+
+(defun %svg-element-verdict (element root-ns cache)
   "The allowlist's decision on the xml-element ELEMENT below a root in ROOT-NS:
-:keep, :drop (with its subtree, no violation) or a violation kind. The
-namespace is checked before the local name; names compare case-sensitively."
-  (let ((name (stack-xml:xml-element-local-name element)))
-    (cond ((not (equal (%svg-ns (stack-xml:xml-element-namespace-uri element)) root-ns)) :element)
-          ((member name +svg-elements+ :test #'string=) :keep)
-          ((member name +svg-dropped-elements+ :test #'string=) :drop)
-          ((string= name "script") :inline-script)
-          ((string= name "foreignObject") :foreign-object)
-          (t :element))))
+(values VERDICT DECISION), VERDICT :keep, :drop (with its subtree, no
+violation) or a violation kind."
+  (let ((decision (%svg-decide
+                   *svg-element-policy* "element"
+                   (stack-xml:xml-element-local-name element)
+                   (unless (equal (%svg-ns (stack-xml:xml-element-namespace-uri element))
+                                  root-ns)
+                     '(("foreign-namespace")))
+                   cache)))
+    (values (%svg-decision-verdict decision) decision)))
 
 (defun %svg-plain-href-p (attribute)
   "ATTRIBUTE is a no-namespace href."
   (and (null (%svg-ns (stack-xml:xml-attribute-namespace-uri attribute)))
        (string= (stack-xml:xml-qname attribute) "href")))
 
-(defun %svg-attribute-verdict (attribute plain-href-p)
+(defun %svg-attribute-namespace (ns prefix local)
+  "The (namespace K) fact's K for an attribute (THE POLICIES)."
+  (cond ((or (equal ns +xmlns-namespace+) (equal prefix "xmlns")
+             (and (null prefix) (equal local "xmlns")))
+         "xmlns")
+        ((or (equal ns +xml-namespace+) (equal prefix "xml")) "xml")
+        ((equal ns +xlink-namespace+) "xlink")
+        (ns "other")
+        (t "none")))
+
+(defun %svg-attribute-verdict (attribute plain-href-p cache)
   "The allowlist's decision on ATTRIBUTE (an xml-attribute of a kept element):
-(values :keep OUTPUT-NAME OUTPUT-VALUE), :drop (no violation) or a violation
-kind. PLAIN-HREF-P: the element also has a no-namespace href, which wins over
-xlink:href. The HREF rule sees the value as parsed; the URL rule sees it both
-as parsed and as kept (control characters removed)."
-  (let ((ns (%svg-ns (stack-xml:xml-attribute-namespace-uri attribute)))
-        (prefix (stack-xml:xml-attribute-prefix attribute))
-        (local (stack-xml:xml-attribute-local-name attribute))
-        (value (stack-xml:xml-attribute-value attribute)))
+(values VERDICT OUTPUT-NAME OUTPUT-VALUE DECISION), VERDICT :keep, :drop (no
+violation) or a violation kind; the name and value only for :keep.
+PLAIN-HREF-P: the element also has a no-namespace href."
+  (let* ((ns (%svg-ns (stack-xml:xml-attribute-namespace-uri attribute)))
+         (prefix (stack-xml:xml-attribute-prefix attribute))
+         (local (stack-xml:xml-attribute-local-name attribute))
+         (qname (stack-xml:xml-qname attribute))
+         (value (stack-xml:xml-attribute-value attribute)))
     (unless (stringp value)
-      (%canvas-error "svg-fragment: the value of ~A must be a string, not ~S"
-                     (stack-xml:xml-qname attribute) value))
-    (flet ((keep (name)
-             (let ((kept (%remove-controls value +svg-kept-controls+)))
-               (if (and (%svg-url-ok-p value) (or (eq kept value) (%svg-url-ok-p kept)))
-                   (values :keep name kept)
-                   :css-url)))
-           (href-ok-p () (%svg-fragment-ref-p value)))
-      (cond ((or (equal ns +xmlns-namespace+) (equal prefix "xmlns")
-                 (and (null prefix) (equal local "xmlns")))
-             :drop)
-            ((or (equal ns +xml-namespace+) (equal prefix "xml"))
-             (if (member local '("space" "lang") :test #'string=)
-                 (keep (%str "xml:" local))
-                 :drop))
-            ((equal ns +xlink-namespace+)
-             (cond ((not (string= local "href")) :drop)
-                   ((not (href-ok-p)) :external-href)
-                   (plain-href-p :drop)  ; checked, then href wins (SVG 2)
-                   (t (keep "href"))))
-            (ns :drop)
-            (t (let ((name (stack-xml:xml-qname attribute)))
-                 (cond ((%prefix-p "on" name) :event-handler)
-                       ((some (lambda (p) (%prefix-p p name)) +svg-htmx-prefixes+) :htmx-attribute)
-                       ((member name +svg-dropped-attributes+ :test #'string=) :drop)
-                       ((string= name "href") (if (href-ok-p) (keep "href") :external-href))
-                       ((or (member name +svg-attributes+ :test #'string=)
-                            (%svg-name-p name "aria-" #'%ascii-lower-p)
-                            (%svg-name-p name "data-" #'%svg-data-char-p))
-                        (keep name))
-                       (t :attribute))))))))
+      (%canvas-error "svg-fragment: the value of ~A must be a string, not ~S" qname value))
+    (let* ((kind (%svg-attribute-namespace ns prefix local))
+           (kept (%remove-controls value +svg-kept-controls+))
+           (context
+             (remove nil
+                     (list (list "namespace" kind)
+                           (and (%prefix-p "on" qname) '("event-name"))
+                           (and (some (lambda (p) (%prefix-p p qname)) +svg-htmx-prefixes+)
+                                '("htmx-name"))
+                           (and (%svg-name-p qname "aria-" #'%ascii-lower-p) '("aria-name"))
+                           (and (%svg-name-p qname "data-" #'%svg-data-char-p) '("data-name"))
+                           (and (%svg-fragment-ref-p value) '("href-ok"))
+                           (and (%svg-url-ok-p value)
+                                (or (eq kept value) (%svg-url-ok-p kept))
+                                '("url-ok"))
+                           (and plain-href-p '("plain-href")))))
+           (decision (%svg-decide *svg-attribute-policy* "attribute"
+                                  (if (member kind '("xml" "xlink") :test #'string=)
+                                      local
+                                      qname)
+                                  context cache))
+           (verdict (%svg-decision-verdict decision)))
+      (if (eq verdict :keep)
+          (values :keep
+                  (cond ((string= kind "xml") (%str "xml:" local))
+                        ((string= kind "xlink") "href")
+                        (t qname))
+                  kept
+                  decision)
+          (values verdict nil nil decision)))))
 
 (defun %svg-text (string)
   (%text (%remove-controls string +svg-kept-controls+)))
@@ -298,18 +419,22 @@ place, a new name is appended, a NIL value removes the attribute."
               (t (setf pairs (append pairs (list (cons name value))))))))))
 
 (defun %svg-convert (root attrs)
-  "ROOT (the checked <svg> xml-element) -> (values html-element violations), in one
+  "ROOT (the checked <svg> xml-element) -> (values html-element violations decisions), in one
 walk in document order. ATTRS (from %SVG-ATTRS) are applied to the root."
   (let ((root-ns (%svg-ns (stack-xml:xml-element-namespace-uri root)))
-        (found '()))
-    (labels ((violation (kind element attribute)
-               (push (list :kind kind :element element :attribute attribute) found))
+        (found '())
+        (decisions '())
+        (cache (make-hash-table :test #'equal)))
+    (labels ((violation (kind element attribute decision)
+               (push (list :kind kind :element element :attribute attribute) found)
+               (push decision decisions))
              (kept-attributes (node element)
                (let* ((attributes (stack-xml:xml-element-attributes node))
                       (plain-href-p (some #'%svg-plain-href-p attributes))
                       (kept '()))
                  (dolist (a attributes (nreverse kept))
-                   (multiple-value-bind (verdict name value) (%svg-attribute-verdict a plain-href-p)
+                   (multiple-value-bind (verdict name value decision)
+                       (%svg-attribute-verdict a plain-href-p cache)
                      (case verdict
                        (:keep (let ((name (stack-html:canonical-attribute-name name)))
                                 ;; Equal after canonicalization (data-a, data-A): the
@@ -317,7 +442,7 @@ walk in document order. ATTRS (from %SVG-ATTRS) are applied to the root."
                                 (unless (assoc name kept :test #'string=)
                                   (push (cons name value) kept))))
                        (:drop)
-                       (t (violation verdict element (stack-xml:xml-qname a))))))))
+                       (t (violation verdict element (stack-xml:xml-qname a) decision)))))))
              (element (node ops)
                (let ((name (stack-xml:xml-element-local-name node)))
                  ;; Arguments evaluate left to right: attributes before children.
@@ -328,11 +453,11 @@ walk in document order. ATTRS (from %SVG-ATTRS) are applied to the root."
              (child (node)
                (typecase node
                  (stack-xml:xml-element
-                  (let ((verdict (%svg-element-verdict node root-ns)))
+                  (multiple-value-bind (verdict decision) (%svg-element-verdict node root-ns cache)
                     (case verdict
                       (:keep (element node nil))
                       (:drop nil)
-                      (t (violation verdict (stack-xml:xml-element-local-name node) nil)
+                      (t (violation verdict (stack-xml:xml-element-local-name node) nil decision)
                          nil))))          ; the subtree is not examined
                  (stack-xml:xml-text (%svg-text (stack-xml:xml-text-data node)))
                  (stack-xml:xml-cdata (%svg-text (stack-xml:xml-cdata-data node)))
@@ -343,7 +468,7 @@ walk in document order. ATTRS (from %SVG-ATTRS) are applied to the root."
                      for out = (child c)
                      when out collect out)))
       (let ((tree (element root attrs)))
-        (values tree (nreverse found))))))
+        (values tree (nreverse found) (nreverse decisions))))))
 
 (defun %svg-root (source)
   "SOURCE -> its <svg> root xml-element, checked. Strings and octets are parsed
@@ -367,11 +492,12 @@ with no handler around STACK-XML:DECODE."
 an html-protocol <svg> element through the allowlist. See the file header."
   (let* ((attrs (%svg-attrs attrs))     ; before the parse, the expensive step
          (root (%svg-root source)))
-    (multiple-value-bind (tree violations) (%svg-convert root attrs)
+    (multiple-value-bind (tree violations decisions) (%svg-convert root attrs)
       (if violations
           (restart-case
               (error 'unsafe-svg
                      :violations violations
+                     :decisions decisions
                      :message (destructuring-bind (&key kind element attribute) (first violations)
                                 (format nil "~D SVG allowlist violation~:P, the first ~(~A~) in <~A>~@[ attribute ~A~]"
                                         (length violations) kind element attribute)))

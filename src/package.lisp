@@ -52,6 +52,9 @@
    ;; engine SVG (0.2.0)
    #:svg-fragment #:+svg-namespace+ #:+xlink-namespace+ #:+svg-elements+
    #:+svg-attributes+ #:+svg-dropped-elements+ #:+svg-dropped-attributes+
+   ;; the allowlist and accept matching as policies (0.5.0)
+   #:*svg-element-policy* #:*svg-attribute-policy* #:unsafe-svg-decisions
+   #:accept-policy #:accept-decision
    ;; assets
    #:+htmx-version+ #:+htmx-sse-version+
    #:asset-names #:asset-bytes #:asset-content-type #:asset-sha256

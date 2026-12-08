@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.4.0"
+  :version "0.5.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
   :author "egao1980"
   :license "MIT"
@@ -13,7 +13,11 @@
                (:version "xml-backend-native" "0.1.1")
                (:version "mime-protocol" "0.3.1")
                (:version "crypto-protocol" "0.2.0")
-               (:version "crypto-backend-ironclad" "0.2.1"))
+               (:version "crypto-backend-ironclad" "0.2.1")
+               ;; 0.5.0: the SVG allowlist and accept matching are policies (#10)
+               (:version "policy-protocol" "0.4.1")
+               (:version "logic-protocol" "0.3.0")
+               (:version "logic-backend-datalog" "0.3.0"))
   :serial t
   :components ((:module "assets"
                 :components ((:static-file "htmx.min.js")
@@ -65,6 +69,7 @@
                (:file "hx-attributes-test")
                (:file "svg-test")
                (:file "upload-test")
+               (:file "policy-test")
                (:file "exports-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
