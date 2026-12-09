@@ -1,7 +1,7 @@
 (defsystem "canvas-protocol"
   :version "0.5.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "html-protocol" "0.1.2")
                (:version "css-protocol" "0.1.0")
