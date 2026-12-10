@@ -67,6 +67,8 @@
    #:chart-y-axis #:chart-title #:chart-description #:chart-legend
    #:chart-width #:chart-height #:chart-bins
    #:series #:make-series #:series-name #:series-points #:series-color #:series-labels
+   #:series-mark #:series-markers #:series-effective-mark #:series-markers-p
+   #:+series-marks+ #:*auto-markers-limit*
    #:axis #:make-axis #:axis-label #:axis-scale #:axis-min #:axis-max
    #:axis-ticks #:axis-format
    #:validate-chart #:chart-backend #:*chart-backend* #:render-chart #:chart-node

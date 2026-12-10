@@ -8,9 +8,10 @@
 ;;; Validation -> INVALID-CHART with FIELD:
 ;;;   :kind    not in +CHART-KINDS+
 ;;;   :series  empty; a non-SERIES element; duplicate names (STRING=); points
-;;;            not of the kind's shape -- :line/:scatter (real . real),
-;;;            :bar (string . real), :histogram reals; LABELS given with a
-;;;            length different from the points'
+;;;            not of the effective mark's shape -- :line/:scatter/:step/:area
+;;;            (real . real), :bar (string . real), :histogram reals; LABELS
+;;;            given with a length different from the points'; MARK not in
+;;;            +SERIES-MARKS+ or given on a :bar chart; MARKERS not T/NIL/:AUTO
 ;;;   :x-axis / :y-axis  min >= max when both given; :log scale with a value
 ;;;            (or min) <= 0 on that axis; :time scale with non-integer or
 ;;;            negative x values (universal times)
@@ -19,7 +20,21 @@
 ;;;   :legend  not one of :auto T NIL
 ;;; MAKE-AXIS validates locally: scale not in +AXIS-SCALES+ -> :scale; min/max
 ;;;   not reals -> :min / :max; ticks not a list of reals -> :ticks.
-;;; MAKE-SERIES name points &key color labels: NAME a string, POINTS a list or vector.
+;;; MAKE-SERIES name points &key color labels mark (markers :auto): NAME a string,
+;;;   POINTS a list or vector. Bad arguments -> TYPE-ERROR (CHECK-TYPE).
+;;;   MARK (0.6.0) one of +SERIES-MARKS+ (:line :scatter :step :area) or NIL =
+;;;     the chart kind's mark. A :line / :scatter chart takes any mark. A
+;;;     :histogram chart bins the series with mark NIL and draws the others as
+;;;     overlays (e.g. a density :line). A :bar chart takes only NIL: bars are
+;;;     categorical, so they stay chart-level (no :bar series mark).
+;;;     SERIES-EFFECTIVE-MARK series kind -> the mark drawn: the series' MARK,
+;;;     else KIND (:line :scatter :bar :histogram).
+;;;   MARKERS (0.6.0) T, NIL or :AUTO: point markers on line-like marks (:line
+;;;     :step :area). :AUTO = on up to *AUTO-MARKERS-LIMIT* points, off above.
+;;;     Scatter points are the mark itself; MARKERS does not apply to them.
+;;;     SERIES-MARKERS-P series -> T or NIL with :AUTO resolved.
+;;; Point shape follows the effective mark: :line :scatter :step :area take
+;;;   (real . real), :bar (string . real), :histogram reals.
 ;;;
 ;;; RENDER-CHART backend chart &key -> an html-protocol node. The method on
 ;;; NULL signals CHART-BACKEND-MISSING. CHART-NODE chart &key (backend
@@ -27,6 +42,14 @@
 
 (defparameter +chart-kinds+ '(:line :bar :scatter :histogram))
 (defparameter +axis-scales+ '(:linear :log :time))
+(defparameter +series-marks+ '(:line :scatter :step :area)
+  "Per-series marks MAKE-SERIES accepts (0.6.0). NIL = the chart kind's mark.")
+
+
+(defvar *auto-markers-limit* 100
+  "MARKERS :AUTO draws point markers on a series of at most this many points.
+Above it a line is drawn without them: at 640 px, 100 points are ~6 px apart,
+the diameter of a marker, so more would merge into a band.")
 
 (defparameter *chart-palette*
   '("#E69F00" "#56B4E9" "#009E73" "#F0E442" "#0072B2" "#D55E00" "#CC79A7" "#000000")
@@ -64,7 +87,20 @@
   ((name :initarg :name :reader series-name)
    (points :initarg :points :reader series-points)
    (color :initarg :color :initform nil :reader series-color)
-   (labels :initarg :labels :initform nil :reader series-labels)))
+   (labels :initarg :labels :initform nil :reader series-labels)
+   (mark :initarg :mark :initform nil :reader series-mark)
+   (markers :initarg :markers :initform :auto :reader series-markers)))
+
+(defun series-effective-mark (series kind)
+  "The mark SERIES is drawn with in a chart of KIND: its MARK, else KIND."
+  (or (series-mark series) kind))
+
+(defun series-markers-p (series)
+  "T when SERIES draws point markers on a line-like mark (:auto resolved)."
+  (let ((m (series-markers series)))
+    (if (eq m :auto)
+        (<= (length (series-points series)) *auto-markers-limit*)
+        (and m t))))
 
 (defclass chart ()
   ((kind :initarg :kind :reader chart-kind)
@@ -84,19 +120,20 @@
 (defun %invalid (field control &rest args)
   (error 'invalid-chart :field field :reason (apply #'format nil control args)))
 
-(defun %point-ok-p (kind point)
-  (ecase kind
-    ((:line :scatter) (and (consp point) (realp (car point)) (realp (cdr point))))
+(defun %point-ok-p (mark point)
+  (ecase mark
+    ((:line :scatter :step :area) (and (consp point) (realp (car point)) (realp (cdr point))))
     (:bar (and (consp point) (stringp (car point)) (realp (cdr point))))
     (:histogram (realp point))))
 
 (defun %axis-values (kind series axis)
   "The real values the chart puts on AXIS (:x or :y)."
   (loop for s in series
+        for mark = (series-effective-mark s kind)
         nconc (map 'list
                    (lambda (p)
-                     (ecase kind
-                       ((:line :scatter) (if (eq axis :x) (car p) (cdr p)))
+                     (ecase mark
+                       ((:line :scatter :step :area) (if (eq axis :x) (car p) (cdr p)))
                        (:bar (if (eq axis :x) nil (cdr p)))
                        (:histogram (if (eq axis :x) p nil))))
                    (series-points s))))
@@ -109,18 +146,28 @@
       (%invalid :series "not a series: ~S" s))
     (unless (stringp (series-name s))
       (%invalid :series "series name must be a string: ~S" (series-name s)))
-    (let ((points (series-points s))
-          (point-labels (series-labels s)))
+    (unless (member (series-mark s) (cons nil +series-marks+))
+      (%invalid :series "series ~S: mark ~S is not NIL or one of ~S"
+                (series-name s) (series-mark s) +series-marks+))
+    (when (and (eq kind :bar) (series-mark s))
+      (%invalid :series "series ~S: a bar chart takes no series mark (got ~S)"
+                (series-name s) (series-mark s)))
+    (unless (member (series-markers s) '(t nil :auto))
+      (%invalid :series "series ~S: markers ~S is not T, NIL or :AUTO"
+                (series-name s) (series-markers s)))
+    (let* ((points (series-points s))
+           (point-labels (series-labels s))
+           (mark (series-effective-mark s kind)))
       (unless (and (typep points 'sequence)
                    (or (vectorp points) (%proper-list-p points)))
         (%invalid :series "series ~S: points must be a list or vector" (series-name s)))
-      (unless (every (lambda (p) (%point-ok-p kind p)) points)
-        (%invalid :series "series ~S: points must be ~A for a ~(~A~) chart" (series-name s)
-                  (ecase kind
-                    ((:line :scatter) "(real . real)")
+      (unless (every (lambda (p) (%point-ok-p mark p)) points)
+        (%invalid :series "series ~S: points must be ~A for a ~(~A~) ~A" (series-name s)
+                  (ecase mark
+                    ((:line :scatter :step :area) "(real . real)")
                     (:bar "(string . real)")
                     (:histogram "reals"))
-                  kind))
+                  mark (if (series-mark s) "mark" "chart")))
       (when point-labels
         (unless (and (typep point-labels 'sequence)
                      (or (vectorp point-labels) (%proper-list-p point-labels))
@@ -189,10 +236,13 @@
   (%validate-axis (make-instance 'axis :label label :scale scale :min min :max max
                                        :ticks ticks :format format)))
 
-(defun make-series (name points &key color labels)
+(defun make-series (name points &key color labels mark (markers :auto))
   (check-type name string)
   (check-type points sequence)
-  (make-instance 'series :name name :points points :color color :labels labels))
+  (check-type mark (member nil :line :scatter :step :area))
+  (check-type markers (member t nil :auto))
+  (make-instance 'series :name name :points points :color color :labels labels
+                         :mark mark :markers markers))
 
 (defun make-chart (kind &key series x-axis y-axis title description (legend :auto)
                           (width 640) (height 360) (bins 10))
