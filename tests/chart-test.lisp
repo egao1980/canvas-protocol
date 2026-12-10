@@ -108,3 +108,64 @@
                                              (invoke-restart 'use-placeholder))))
                             (render chart)))))
     (ok (signals (to-html chart) 'chart-backend-missing))))
+
+;;; 0.6.0: per-series marks and markers (#24)
+
+(defun dense-points (n)
+  (loop for i below n collect (cons i (sin (/ i 50d0)))))
+
+(deftest series-mark-defaults
+  (let ((s (make-series "a" '((0 . 1)))))
+    (ok (null (series-mark s)))
+    (ok (eq :auto (series-markers s)))
+    (ok (eq :line (series-effective-mark s :line)))
+    (ok (eq :histogram (series-effective-mark s :histogram)))
+    (ok (series-markers-p s)))
+  (ok (equal '(:line :scatter :step :area) +series-marks+))
+  (ok (= 100 *auto-markers-limit*)))
+
+(deftest series-markers-auto
+  (ok (series-markers-p (make-series "a" (dense-points 100))))
+  (ok (not (series-markers-p (make-series "a" (dense-points 101)))))
+  (ok (not (series-markers-p (make-series "a" (dense-points 2000)))))
+  (ok (series-markers-p (make-series "a" (dense-points 2000) :markers t)))
+  (ok (not (series-markers-p (make-series "a" (dense-points 3) :markers nil))))
+  (let ((*auto-markers-limit* 2))
+    (ok (not (series-markers-p (make-series "a" (dense-points 3)))))))
+
+(deftest series-mixed-marks-valid
+  (let ((c (make-chart :scatter
+                       :series (list (make-series "obs" '((0 . 1) (1 . 3) (2 . 2)))
+                                     (make-series "fit" '((0 . 1) (2 . 3)) :mark :line :markers nil)))))
+    (ok (eq :scatter (series-effective-mark (first (chart-series c)) :scatter)))
+    (ok (eq :line (series-effective-mark (second (chart-series c)) :scatter))))
+  (dolist (m '(:line :scatter :step :area))
+    (ok (chart-p (make-chart :line :series (list (make-series "a" '((0 . 1) (1 . 2)) :mark m))))
+        (format nil "mark ~S on a line chart" m)))
+  ;; histogram: binned values + a density overlay of (x . y) points
+  (ok (chart-p (make-chart :histogram
+                           :series (list (make-series "h" '(1 2 2 3))
+                                         (make-series "density" '((1 . 0.5) (2 . 1) (3 . 0.5))
+                                                      :mark :line))))))
+
+(deftest series-mark-invalid
+  (ok (signals (make-series "a" '((0 . 1)) :mark :pie) 'type-error))
+  (ok (signals (make-series "a" '((0 . 1)) :mark :bar) 'type-error))
+  (ok (signals (make-series "a" '((0 . 1)) :markers :sometimes) 'type-error))
+  (ok (signals (make-series "a" '((0 . 1)) :markers 1) 'type-error))
+  (loop for (expected thunk)
+          in (list
+              ;; bars stay chart-level
+              (list :series (lambda () (make-chart :bar :series (list (make-series "b" '(("x" . 1)) :mark :line)))))
+              ;; overlay points must be (real . real)
+              (list :series (lambda () (make-chart :histogram :series (list (make-series "h" '(1 2))
+                                                                            (make-series "d" '(1 2) :mark :line)))))
+              ;; a scatter mark keeps the xy shape on any chart
+              (list :series (lambda () (make-chart :line :series (list (make-series "a" '(("x" . 1)) :mark :scatter)))))
+              ;; slots set behind make-series' back are still validated
+              (list :series (lambda () (make-chart :line :series (list (make-instance 'series :name "a" :points '((0 . 1))
+                                                                                              :mark :pie)))))
+              (list :series (lambda () (make-chart :line :series (list (make-instance 'series :name "a" :points '((0 . 1))
+                                                                                              :markers 7))))))
+        for i from 0
+        do (ok (eq expected (chart-field thunk)) (format nil "mark case ~D -> ~S" i expected))))
