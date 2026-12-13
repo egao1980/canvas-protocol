@@ -37,6 +37,13 @@
      ("<g fill=\"url(#a)\" stroke=\" URL(#b) \"/>" "<g fill=\"url(#a)\" stroke=\" URL(#b) \"></g>" ())
      ("<g fill=\"url(http://x)\" clip-path=\"url('#a')\"/>" "<g></g>" '(:css-url :css-url))
      ("<g data-a=\"url(x)\"/>" "<g></g>" '(:css-url))
+     ;; #11: URLs named without a literal url(: CSS escapes, image functions
+     ("<g fill=\"u\\72l(http://x)\" stroke=\"\\75 rl(#a)\"/>" "<g></g>" '(:css-url :css-url))
+     ("<g mask=\"image-set(&quot;x.png&quot; 1x)\"/>" "<g></g>" '(:css-url))
+     ("<g fill=\"-WebKit-Image-Set('x.png' 1x)\" stroke=\"IMAGE('x.png')\"/>" "<g></g>" '(:css-url :css-url))
+     ("<g fill=\"src('x.png')\" aria-label=\"a\\b\"/>" "<g></g>" '(:css-url :css-url))
+     ("<g font-family=\"'Image Sans', serif\" fill=\"url(#image)\"/>"
+      "<g font-family=\"'Image Sans', serif\" fill=\"url(#image)\"></g>" ())
      ;; namespaces
      ("<g xml:space=\"preserve\" xml:lang=\"en\" xml:base=\"/\"/>"
       "<g xml:space=\"preserve\" xml:lang=\"en\"></g>" ())
