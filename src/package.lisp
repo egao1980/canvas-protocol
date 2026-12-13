@@ -49,6 +49,8 @@
    #:sse-connect #:sse-swap #:sse-close #:fragment-event
    ;; page, csp, freeze
    #:page #:+htmx-config+ #:csp-violations #:neutralize #:freeze
+   #:+canvas-csp+
+   #:*style-src-policy*
    ;; engine SVG (0.2.0)
    #:svg-fragment #:+svg-namespace+ #:+xlink-namespace+ #:+svg-elements+
    #:+svg-attributes+ #:+svg-dropped-elements+ #:+svg-dropped-attributes+
