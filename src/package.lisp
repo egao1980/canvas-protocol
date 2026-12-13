@@ -95,6 +95,6 @@
    #:input-name #:input-label #:input-value #:input-required-p #:input-error
    #:input-placeholder #:input-min #:input-max #:input-step #:input-checked-p
    #:input-options #:input-rows #:input-accept #:input-multiple-p
-   #:submit-label #:submit-name #:submit-value))
+   #:submit-label #:submit-name #:submit-value #:*canvas-csp* #:app-asset-names #:with-app-assets))
 
 (in-package #:canvas-protocol)

@@ -162,6 +162,9 @@ check folds case itself."
 ;;; "style-src-attr"), context facts (no-directive) (allow-all-inline)
 ;;; (nonce-match) (hash-match) (unsafe-hashes). The script kinds do not read
 ;;; POLICY: they stay fixed at script-src 'self'.
+;;; 0.8.0 (#30): *CANVAS-CSP* (nodes.lisp) is the default POLICY of
+;;; CSP-VIOLATIONS and :csp of PAGE; EL decides <style> elements and style
+;;; attributes by it at construction (%CANVAS-CSP-CHECK).
 
 (defparameter +canvas-csp+ "script-src 'self'; style-src 'self'"
   "The H8d-1 policy CSP-VIOLATIONS and PAGE check style against by default.")
@@ -298,7 +301,12 @@ when every policy allows that inline style (STYLE-SRC above)."
         nil
         kind)))
 
-(defun csp-violations (tree &key policy)
+(defun %canvas-csp-check (directive source nonce)
+  "The style check of *CANVAS-CSP*, for EL. Parses the policy per call: EL only
+asks about a style it would otherwise refuse."
+  (funcall (%style-checker *canvas-csp*) directive source nonce))
+
+(defun csp-violations (tree &key (policy *canvas-csp*))
   (let ((check (%style-checker policy))
         (found '()))
     (labels ((walk (node)
@@ -441,7 +449,8 @@ the head already loads (a repeat -> CANVAS-ERROR)."
                              (when module (list (cons "type" "module")))
                              (when defer (list (cons "defer" ""))))))
 
-(defun page (body &key (title "canvas") (lang "en") (stylesheet :link) (htmx t) keys scripts csp)
+(defun page (body &key (title "canvas") (lang "en") (stylesheet :link) (htmx t) keys scripts
+                    (csp *canvas-csp*))
   (let* ((resolver (%resolver))
          (extra-scripts (and keys (%keys-script keys htmx)))
          (app-scripts (and scripts

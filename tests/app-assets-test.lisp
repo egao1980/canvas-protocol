@@ -9,11 +9,6 @@
 (defparameter +kit-wasm-sha+ "93a44bbb96c751218e4c00d479e4c14358122a389acca16205b1e4d0dc5f9476")
 (defparameter +kit-mjs-sha+ "40ecb551dbff0078a0de56c5fa1485e44934c8aa86a316c5b0eabf7a48941417")
 
-(defmacro with-app-assets (() &body body)
-  "BODY with an empty app asset table, restored afterwards."
-  `(let ((canvas-protocol::*app-assets* '()))
-     ,@body))
-
 (defun fixture (file)
   (s+ "tests/fixtures/app/" file))
 
@@ -32,7 +27,7 @@
   (coerce (map 'vector #'char-code string) '(simple-array (unsigned-byte 8) (*))))
 
 (defun asset-names-of-app ()
-  (mapcar #'car canvas-protocol::*app-assets*))
+  (app-asset-names))
 
 (deftest app-asset-registration
   (with-app-assets ()
@@ -115,6 +110,19 @@
     (dolist (name '("htmx.min.js" "canvas.css" "canvas-keys.js"))
       (ok (signals (register-asset name :octets (ascii-octets "1")) 'canvas-error) name)
       (ok (signals (remove-asset name) 'canvas-error)))))
+
+(deftest with-app-assets-isolates
+  ;; 0.8.0 (#31): the exported scope and listing used above.
+  (with-app-assets ()
+    (register-asset "outer.js" :octets (ascii-octets "1"))
+    (with-app-assets ()
+      (ok (null (app-asset-names)) "starts empty")
+      (register-asset "b.js" :octets (ascii-octets "1"))
+      (register-asset "a.js" :octets (ascii-octets "2"))
+      (ok (equal '("b.js" "a.js") (app-asset-names)) "registration order")
+      (ok (member "a.js" (asset-names) :test #'string=)))
+    (ok (equal '("outer.js") (app-asset-names)) "restored on exit")
+    (ok (not (member "a.js" (asset-names) :test #'string=)))))
 
 (deftest app-asset-refusals
   (with-app-assets ()

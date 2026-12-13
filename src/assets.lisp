@@ -280,6 +280,17 @@ canvas-protocol's own assets cannot be removed (CANVAS-ERROR)."
       (setf *app-assets* (remove entry *app-assets*))
       t)))
 
+(defun app-asset-names ()
+  "0.8.0 (#31): the app assets' names (REGISTER-ASSET / DEFINE-ASSET), in
+registration order. ASSET-NAMES lists the built-ins too, sorted."
+  (mapcar #'car *app-assets*))
+
+(defmacro with-app-assets (() &body body)
+  "0.8.0 (#31): BODY with an empty app asset table, restored afterwards.
+Registrations inside BODY do not outlive it; the built-in assets stay."
+  `(let ((*app-assets* '()))
+     ,@body))
+
 (defgeneric theme-stylesheet (theme)
   (:documentation "Stylesheet octets for THEME (served as canvas.css)."))
 

@@ -95,6 +95,14 @@
 ;;; CSP policy: one classifier for attributes and one for elements, shared by
 ;;; EL (refusal), CSP-VIOLATIONS (scan), PAGE's STRIP-VIOLATIONS and NEUTRALIZE.
 
+(defvar *canvas-csp* nil
+  "0.8.0 (#30): the server's CSP header text, NIL meaning +CANVAS-CSP+. EL (and
+component :attrs), CSP-VIOLATIONS (default :policy) and PAGE (default :csp)
+decide <style> elements and style attributes by it, through *STYLE-SRC-POLICY*.
+Bind it to emit a nonced or hashed <style>. Script kinds do not read it.")
+
+(declaim (ftype function %csp-element-kind %csp-attribute-kind %canvas-csp-check))
+
 (defparameter +url-attributes+
   '("href" "src" "action" "formaction" "srcset" "poster" "xlink:href"
     "hx-get" "hx-post" "hx-put" "hx-patch" "hx-delete" "sse-connect"
@@ -177,15 +185,17 @@
                           name value))))
 
 (defun %attr-alist (plist &optional (element "element"))
-  "Attribute PLIST -> alist (name . string) in the given order, with CSP refusals."
+  "Attribute PLIST -> alist (name . string) in the given order, with CSP refusals
+(style attributes decided by *CANVAS-CSP*)."
   (unless (%plist-p plist)
     (%canvas-error "attributes must be a plist: ~S" plist))
   (loop for (key value) on plist by #'cddr
         for name = (%attr-name key)
         for string = (%attr-value name value)
         when string
-          do (let ((kind (%attribute-violation name string)))
-               (when kind (%csp-error kind element name)))
+          do (when (%attribute-violation name string)
+               (let ((kind (%csp-attribute-kind name string #'%canvas-csp-check)))
+                 (when kind (%csp-error kind element name))))
           and collect (cons name string)))
 
 (defun %nodes (rendered)
@@ -227,10 +237,16 @@
           (t (stack-html:serialize (stack-html:make-html-document :children (%nodes r)))))))
 
 (defun el (tag attrs &rest children)
-  "Build an html-protocol element. (el :p nil \"hi\"), (el :a '(:href \"#x\") \"x\")."
-  (let ((name (%tag-name tag)))
-    (stack-html:make-html-element name :attributes (%attr-alist attrs name)
-                                       :children (render children))))
+  "Build an html-protocol element. (el :p nil \"hi\"), (el :a '(:href \"#x\") \"x\").
+Refuses (CANVAS-CSP-ERROR) what the CSP blocks: <script>, <iframe>, <object>,
+<embed>, on*/hx-on attributes, javascript: URLs, and, unless *CANVAS-CSP*
+allows them, style attributes and <style> elements (0.8.0, #30)."
+  (let* ((name (%tag-name tag))
+         (element (stack-html:make-html-element name :attributes (%attr-alist attrs name)
+                                                     :children (render children)))
+         (kind (%csp-element-kind element #'%canvas-csp-check)))
+    (when kind (%csp-error kind name nil))
+    element))
 
 ;;; Base component. Every component has an optional ID (first attribute when
 ;;; present) and ATTRS, a plist of extra attributes appended last (same rules as
