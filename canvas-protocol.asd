@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.6.1"
+  :version "0.7.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -61,6 +61,7 @@
                (:file "sse-test")
                (:file "page-test")
                (:file "csp-test")
+               (:file "csp-style-test")
                (:file "freeze-test")
                (:file "assets-test")
                (:file "app-assets-test")

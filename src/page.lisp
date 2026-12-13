@@ -16,6 +16,11 @@
 ;;; (NIL resolver -> CANVAS-NO-RESOLVER). The rendered BODY is scanned first:
 ;;; any CSP-VIOLATIONS -> CANVAS-CSP-ERROR (violations) with restart
 ;;; STRIP-VIOLATIONS (remove offending elements / attributes and go on).
+;;; 0.7.0 (#8): PAGE &key (csp nil): the server's CSP header text, passed to
+;;; CSP-VIOLATIONS as :policy (NIL: +CANVAS-CSP+), so a <style nonce> or a
+;;; hashed <style> the server allows passes. :stylesheet :inline writes a
+;;; head <style> that the body scan does not see; it needs 'unsafe-inline',
+;;; a nonce or its hash in the server's style-src.
 ;;;
 ;;; 0.2.0 (HX2): PAGE &key (keys nil). KEYS T adds
 ;;;   <script src="(resolve-asset-url r "canvas-keys.js")"></script>
@@ -32,8 +37,8 @@
 ;;; (stack-json:encode +htmx-config+); no JSON encoder of our own
 ;;; (json-protocol 0.2.2 guarantees alist key order, nested alists included).
 ;;;
-;;; CSP-VIOLATIONS tree -> list, in document order (TREE is RENDERed first; a
-;;; document is scanned whole), of
+;;; CSP-VIOLATIONS tree &key policy -> list, in document order (TREE is
+;;; RENDERed first; a document is scanned whole), of
 ;;;   (:kind KIND :element "tag" :attribute "name-or-NIL")
 ;;; KIND: :inline-script (a <script> with text content or without src),
 ;;; :embed (<iframe> <object> <embed>), :event-handler (on* attribute),
@@ -41,6 +46,11 @@
 ;;; starting javascript:), :inline-style (style attribute), :eval-trigger
 ;;; (hx-trigger / data-hx-trigger containing "["), :js-vals (hx-vals starting
 ;;; "js:", or hx-vars). A <script src> with no content is fine.
+;;; 0.7.0 (#8): :inline-style-element (a <style> element, attribute NIL).
+;;; POLICY (CSP header text, default +CANVAS-CSP+) decides the two style
+;;; kinds as a browser does: STYLE-SRC below. A page's own head <style>
+;;; (PAGE :stylesheet :inline, FREEZE) is reported too when a whole document
+;;; is scanned: under style-src 'self' the browser blocks it.
 ;;;
 ;;; NEUTRALIZE tree -> a fresh tree (the input is not modified) without:
 ;;; hx-* / data-hx-* / sse-* attributes; <script> <link> <iframe> <object>
@@ -131,33 +141,193 @@ check folds case itself."
         collect (cons (stack-html:canonical-attribute-name name)
                       (if (stringp value) value (princ-to-string value)))))
 
-(defun csp-violations (tree)
-  (let ((found '()))
+;;; STYLE-SRC (0.7.0, canvas-protocol#8): the style kinds follow CSP Level 3
+;;; (https://www.w3.org/TR/CSP3/), checked against headless Chrome
+;;; (tests/fixtures/csp-style). POLICY is header text: policies split at ",",
+;;; directives at ";", tokens at ASCII whitespace; directive names fold case
+;;; and the first of a repeated directive wins. NIL means +CANVAS-CSP+.
+;;; An inline <style> element (any namespace, empty too) is checked on
+;;; style-src-elem, a style attribute on style-src-attr; each falls back to
+;;; style-src, then default-src; no such directive allows it. Every policy
+;;; must allow it (a comma list is several enforced policies). Source list:
+;;;   'unsafe-inline' allows all, unless the list also has a nonce or hash;
+;;;   'nonce-V' allows an element whose nonce attribute is V (never an attribute);
+;;;   'sha256-V' / 'sha384-V' / 'sha512-V' (algorithm in any case) allow an
+;;;     element whose text content (UTF-8) has that digest, and an attribute
+;;;     value only when the list also has 'unsafe-hashes'. V is base64 or
+;;;     base64url, padding optional (Chrome accepts both);
+;;;   anything else ('self', 'none', hosts, unknown keywords) allows no inline style.
+;;; Keywords fold case. The decision is *STYLE-SRC-POLICY* (policy-protocol,
+;;; rule rules-and-logic): action the directive ("style-src-elem" or
+;;; "style-src-attr"), context facts (no-directive) (allow-all-inline)
+;;; (nonce-match) (hash-match) (unsafe-hashes). The script kinds do not read
+;;; POLICY: they stay fixed at script-src 'self'.
+
+(defparameter +canvas-csp+ "script-src 'self'; style-src 'self'"
+  "The H8d-1 policy CSP-VIOLATIONS and PAGE check style against by default.")
+
+(defun %csp-tokens (string)
+  (remove "" (let ((s (substitute-if #\Space (lambda (c) (member c '(#\Tab #\Newline #\Page #\Return)))
+                                     string)))
+               (%split s #\Space))
+          :test #'string=))
+
+(defun %parse-csp (policy)
+  "Header text POLICY -> a list of policies, each an alist (directive . tokens)."
+  (unless (stringp policy)
+    (%canvas-error "a CSP policy must be a string or NIL, not ~S" policy))
+  (loop for text in (%split policy #\,)
+        collect (let ((directives '()))
+                  (dolist (part (%split text #\;) (nreverse directives))
+                    (let* ((tokens (%csp-tokens part))
+                           (name (and tokens (string-downcase (first tokens)))))
+                      (when (and name (not (assoc name directives :test #'string=)))
+                        (push (cons name (rest tokens)) directives)))))))
+
+(defun %csp-base64-value-p (value)
+  "VALUE is a CSP base64-value: [A-Za-z0-9+/_-]+ then at most two \"=\"."
+  (let ((end (length (string-right-trim "=" value))))
+    (and (plusp end)
+         (<= (- (length value) end) 2)
+         (every (lambda (c) (or (%ascii-alnum-p c) (find c "+/-_"))) (subseq value 0 end)))))
+
+(defun %csp-source (token)
+  "(values TYPE VALUE) of a source expression: TYPE :unsafe-inline,
+:unsafe-hashes, :nonce, :sha256, :sha384, :sha512 or NIL."
+  (let ((n (length token)))
+    (cond ((string-equal token "'unsafe-inline'") :unsafe-inline)
+          ((string-equal token "'unsafe-hashes'") :unsafe-hashes)
+          ((and (> n 2) (char= #\' (char token 0) (char token (1- n))))
+           (let* ((inner (subseq token 1 (1- n)))
+                  (dash (position #\- inner))
+                  (type (and dash (cdr (assoc (subseq inner 0 dash)
+                                              '(("nonce" . :nonce) ("sha256" . :sha256)
+                                                ("sha384" . :sha384) ("sha512" . :sha512))
+                                              :test #'string-equal))))
+                  (value (and type (subseq inner (1+ dash)))))
+             (when (and type (%csp-base64-value-p value))
+               (values type value)))))))
+
+(defun %csp-digest= (algorithm value source)
+  "VALUE (base64 or base64url, padding optional) is the ALGORITHM digest of SOURCE."
+  (flet ((norm (s) (substitute #\/ #\_ (substitute #\+ #\- (string-right-trim "=" s)))))
+    (string= (norm value)
+             (norm (stack-encoding:encode
+                    (stack-crypto:digest (stack-encoding:encode-to-octets source :encoding :utf-8)
+                                         :algorithm algorithm :backend (%crypto-backend))
+                    :encoding :base64)))))
+
+(defun %style-src-facts (tokens source nonce)
+  "The context facts of one inline check against the source list TOKENS (STYLE-SRC)."
+  (let* ((sources (mapcar (lambda (token) (multiple-value-list (%csp-source token))) tokens))
+         (hashes (remove-if-not (lambda (s) (member (first s) '(:sha256 :sha384 :sha512)))
+                                sources)))
+    (remove nil
+            (list (and (assoc :unsafe-inline sources)
+                       (not (assoc :nonce sources))
+                       (null hashes)
+                       '("allow-all-inline"))
+                  (and (assoc :unsafe-hashes sources) '("unsafe-hashes"))
+                  (and nonce
+                       (find-if (lambda (s) (and (eq (first s) :nonce) (string= (second s) nonce)))
+                                sources)
+                       '("nonce-match"))
+                  (and (find-if (lambda (s) (%csp-digest= (first s) (second s) source)) hashes)
+                       '("hash-match"))))))
+
+(defun %make-style-src-policy ()
+  (stack-policy:make-policy
+   :name "style-src" :combining :last-match
+   :default '(forbid :id "blocked")
+   :rules '((permit :id "no-directive" :when ("no-directive"))
+            (permit :id "unsafe-inline" :when ("allow-all-inline"))
+            (permit :id "nonce" :action "style-src-elem" :when ("nonce-match"))
+            (permit :id "hash" :action "style-src-elem" :when ("hash-match"))
+            (permit :id "unsafe-hashes" :action "style-src-attr"
+                    :when (and ("hash-match") ("unsafe-hashes"))))))
+
+(defparameter *style-src-policy* (%make-style-src-policy)
+  "The inline style decision as a policy-protocol policy (STYLE-SRC above).")
+
+(defparameter +style-src-fallbacks+
+  '(("style-src-elem" "style-src" "default-src")
+    ("style-src-attr" "style-src" "default-src"))
+  "CSP3 directive fallback lists of the two inline style checks.")
+
+(defun %style-checker (policy)
+  "POLICY (header text or NIL) -> a function (directive source nonce) -> true
+when every policy allows that inline style (STYLE-SRC above)."
+  (let ((policies (%parse-csp (or policy +canvas-csp+)))
+        (cache (make-hash-table :test #'equal)))
+    (lambda (directive source nonce)
+      (loop for directives in policies
+            for tokens = (loop for name in (assoc directive +style-src-fallbacks+ :test #'string=)
+                               thereis (assoc name directives :test #'string=))
+            for context = (if tokens
+                              (%style-src-facts (cdr tokens) source nonce)
+                              '(("no-directive")))
+            always (eq :permit
+                       (stack-policy:decision-effect
+                        (let ((key (cons directive context)))
+                          (or (gethash key cache)
+                              (setf (gethash key cache)
+                                    (stack-policy:evaluate-policy
+                                     *style-src-policy*
+                                     (list :action directive :resource "inline"
+                                           :context context)))))))))))
+
+(defun %text-content (element)
+  "The data of ELEMENT's text children, joined (a <style>'s child text content)."
+  (apply #'concatenate 'string
+         (loop for child in (stack-html:html-element-children element)
+               when (stack-html:html-text-p child)
+                 collect (stack-html:html-text-data child))))
+
+(defun %csp-element-kind (element check)
+  "CSP violation KIND of ELEMENT itself under the style CHECK, or NIL."
+  (or (%element-violation element)
+      (and (string= "style" (%node-name (stack-html:html-element-name element)))
+           (not (funcall check "style-src-elem" (%text-content element)
+                         (stack-html:element-attr element "nonce")))
+           :inline-style-element)))
+
+(defun %csp-attribute-kind (name value check)
+  "CSP violation KIND of the attribute NAME = VALUE under the style CHECK, or NIL."
+  (let ((kind (%attribute-violation name value)))
+    (if (and (eq kind :inline-style) (funcall check "style-src-attr" value nil))
+        nil
+        kind)))
+
+(defun csp-violations (tree &key policy)
+  (let ((check (%style-checker policy))
+        (found '()))
     (labels ((walk (node)
                (cond ((listp node) (mapc #'walk node))
                      ((stack-html:html-document-p node)
                       (mapc #'walk (stack-html:html-document-children node)))
                      ((stack-html:html-element-p node)
                       (let ((name (%node-name (stack-html:html-element-name node)))
-                            (kind (%element-violation node)))
+                            (kind (%csp-element-kind node check)))
                         (when kind
                           (push (list :kind kind :element name :attribute nil) found))
                         (loop for (attribute . value) in (%attribute-pairs node)
-                              for k = (%attribute-violation attribute value)
+                              for k = (%csp-attribute-kind attribute value check)
                               when k
                                 do (push (list :kind k :element name :attribute attribute) found))
                         (mapc #'walk (stack-html:html-element-children node)))))))
       (walk (render tree)))
     (nreverse found)))
 
-(defun %strip-violations (tree)
+(defun %strip-violations (tree &optional policy)
   "Fresh TREE without the elements and attributes CSP-VIOLATIONS reports."
-  (%copy-tree tree
-              (lambda (element)
-                (if (%element-violation element)
-                    nil
-                    (values t (remove-if (lambda (pair) (%attribute-violation (car pair) (cdr pair)))
-                                         (%attribute-pairs element)))))))
+  (let ((check (%style-checker policy)))
+    (%copy-tree tree
+                (lambda (element)
+                  (if (%csp-element-kind element check)
+                      nil
+                      (values t (remove-if (lambda (pair)
+                                             (%csp-attribute-kind (car pair) (cdr pair) check))
+                                           (%attribute-pairs element))))))))
 
 (defparameter +neutralized-elements+ '("script" "link" "iframe" "object" "embed" "style"))
 
@@ -271,7 +441,7 @@ the head already loads (a repeat -> CANVAS-ERROR)."
                              (when module (list (cons "type" "module")))
                              (when defer (list (cons "defer" ""))))))
 
-(defun page (body &key (title "canvas") (lang "en") (stylesheet :link) (htmx t) keys scripts)
+(defun page (body &key (title "canvas") (lang "en") (stylesheet :link) (htmx t) keys scripts csp)
   (let* ((resolver (%resolver))
          (extra-scripts (and keys (%keys-script keys htmx)))
          (app-scripts (and scripts
@@ -281,7 +451,7 @@ the head already loads (a repeat -> CANVAS-ERROR)."
     (unless (member stylesheet '(:link :inline nil))
       (%canvas-error "stylesheet must be :link, :inline or NIL, not ~S" stylesheet))
     (let* ((nodes (%nodes (render body)))
-           (violations (csp-violations nodes)))
+           (violations (csp-violations nodes :policy csp)))
       (when violations
         (restart-case (error 'canvas-csp-error
                              :violations violations
@@ -289,7 +459,7 @@ the head already loads (a repeat -> CANVAS-ERROR)."
                                               (length violations)))
           (strip-violations ()
             :report "Remove the offending elements and attributes and go on."
-            (setf nodes (%strip-violations nodes)))))
+            (setf nodes (%strip-violations nodes csp)))))
       (flet ((asset-element (name make)
                (let ((url (resolve-asset-url resolver name)))
                  (when url (list (funcall make url))))))

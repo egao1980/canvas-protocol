@@ -183,16 +183,20 @@ application/octet-stream), text types with \"; charset=utf-8\"."
   "The crypto backend that hashes app assets: STACK-CRYPTO:*CRYPTO-BACKEND* when
 set, else one Ironclad backend made on first use.")
 
+(defun %crypto-backend ()
+  "The crypto backend for our digests (*ASSET-CRYPTO-BACKEND* above)."
+  (or stack-crypto:*crypto-backend*
+      *asset-crypto-backend*
+      (setf *asset-crypto-backend*
+            (crypto-backend-ironclad:make-ironclad-crypto-backend))))
+
 (defun %octets-sha256 (octets)
   "Lowercase hex SHA-256 of OCTETS."
-  (let ((backend (or stack-crypto:*crypto-backend*
-                     *asset-crypto-backend*
-                     (setf *asset-crypto-backend*
-                           (crypto-backend-ironclad:make-ironclad-crypto-backend)))))
-    (string-downcase
-     (with-output-to-string (out)
-       (loop for octet across (stack-crypto:digest octets :algorithm :sha256 :backend backend)
-             do (format out "~2,'0X" octet))))))
+  (string-downcase
+   (with-output-to-string (out)
+     (loop for octet across (stack-crypto:digest octets :algorithm :sha256
+                                                        :backend (%crypto-backend))
+           do (format out "~2,'0X" octet)))))
 
 (defun %sha256-string-p (object)
   (and (stringp object) (= 64 (length object)) (every (lambda (c) (digit-char-p c 16)) object)))
