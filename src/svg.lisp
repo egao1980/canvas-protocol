@@ -70,12 +70,16 @@
 ;;; - HREF rule: the value is a same-document reference, "#" followed by one or
 ;;;   more characters none of which is whitespace or a control character;
 ;;;   otherwise :external-href.
-;;; - URL rule, for every value about to be kept: when it contains "url("
-;;;   (any case), the whole value, trimmed of space, tab, CR and LF, must be
-;;;   "url(#ID)" ("url(" in any case) with ID as in the HREF rule and without
-;;;   ")"; otherwise :css-url. The value is kept as given. So
-;;;   fill="url(#grad)", fill="URL(#grad)" and clip-path=" url(#c1) " stay;
-;;;   fill="url(https://...)", "url('#a')" and "url(#a) red" do not.
+;;; - URL rule, for every value about to be kept: a value with a backslash
+;;;   (a CSS escape can spell u\72l( and so on) or with "image(",
+;;;   "image-set(" or "src(" (any case, prefixed too: -webkit-image-set(),
+;;;   functions that take a URL as a string) -> :css-url (#11). Otherwise,
+;;;   when it contains "url(" (any case), the whole value, trimmed of space,
+;;;   tab, CR and LF, must be "url(#ID)" ("url(" in any case) with ID as in
+;;;   the HREF rule and without ")"; otherwise :css-url. The value is kept as
+;;;   given. So fill="url(#grad)", fill="URL(#grad)" and clip-path=" url(#c1) "
+;;;   stay; fill="url(https://...)", "url('#a')", "url(#a) red",
+;;;   mask="image-set('x.png' 1x)" and aria-label="a\b" do not.
 ;;; Kept attribute names go through STACK-HTML:CANONICAL-ATTRIBUTE-NAME
 ;;; (viewBox, preserveAspectRatio, gradientUnits, refX keep their case).
 ;;; Values are kept as given, except that control characters other than tab,
@@ -190,17 +194,24 @@ none of them whitespace or a control character."
              never (let ((c (char value i)))
                      (or (%control-char-p c) (%white-space-char-p c))))))
 
+(defparameter +svg-url-functions+ '("image(" "image-set(" "src(")
+  "CSS functions (any case, also under a prefix such as -webkit-) that name a
+URL with a string, no url( needed: a value holding one fails the URL rule.")
+
 (defun %svg-url-ok-p (value)
-  "The URL rule: VALUE has no \"url(\" (any case), or VALUE trimmed of space, tab,
-CR and LF is url(#ID), ID as in the HREF rule and without \")\"."
-  (or (null (search "url(" value :test #'char-equal))
-      (let* ((v (string-trim '(#\Space #\Tab #\Return #\Newline) value))
-             (close (1- (length v))))
-        (and (> close 4)
-             (%prefix-p "url(" v)
-             (char= (char v close) #\))
-             (%svg-fragment-ref-p v 4 close)
-             (not (find #\) v :start 4 :end close))))))
+  "The URL rule: VALUE has no backslash and none of +SVG-URL-FUNCTIONS+ (any
+case), and either no \"url(\" (any case) or, trimmed of space, tab, CR and LF,
+is url(#ID), ID as in the HREF rule and without \")\"."
+  (and (not (find #\\ value))
+       (notany (lambda (f) (search f value :test #'char-equal)) +svg-url-functions+)
+       (or (null (search "url(" value :test #'char-equal))
+           (let* ((v (string-trim '(#\Space #\Tab #\Return #\Newline) value))
+                  (close (1- (length v))))
+             (and (> close 4)
+                  (%prefix-p "url(" v)
+                  (char= (char v close) #\))
+                  (%svg-fragment-ref-p v 4 close)
+                  (not (find #\) v :start 4 :end close)))))))
 
 (defun %svg-name-p (name prefix rest-ok)
   "NAME is PREFIX (case-sensitive) followed by one or more characters satisfying REST-OK."
