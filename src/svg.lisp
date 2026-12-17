@@ -317,13 +317,26 @@ is url(#ID), ID as in the HREF rule and without \")\"."
 (defparameter *svg-attribute-policy* (%make-svg-attribute-policy)
   "The attribute allowlist as a policy-protocol policy (THE POLICIES above).")
 
+(defparameter +svg-violation-kinds+
+  '(("inline-script" . :inline-script)
+    ("foreign-object" . :foreign-object)
+    ("element" . :element)
+    ("event-handler" . :event-handler)
+    ("htmx-attribute" . :htmx-attribute)
+    ("attribute" . :attribute)
+    ("external-href" . :external-href)
+    ("css-url" . :css-url))
+  "Rule-id head -> violation kind (UNSAFE-SVG). A fixed table: nothing is
+interned or looked up by name, so the verdict does not depend on what the
+image has interned (#33).")
+
 (defun %svg-decision-verdict (decision)
   "DECISION's verdict: :keep, :drop or the violation kind its rule id names."
   (let* ((id (stack-policy:policy-rule-id (stack-policy:decision-rule decision)))
          (head (subseq id 0 (position #\/ id))))
     (cond ((string= head "keep") :keep)
           ((string= head "drop") :drop)
-          (t (or (find-symbol (string-upcase head) :keyword)
+          (t (or (cdr (assoc head +svg-violation-kinds+ :test #'string=))
                  (%canvas-error "svg-fragment: unknown policy verdict ~S" id))))))
 
 (defun %svg-decide (policy action resource context cache)
