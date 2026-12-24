@@ -3,7 +3,8 @@
 ;;; Inputs and forms. NAME matches [A-Za-z0-9_.-]+ (else CANVAS-ERROR).
 ;;; Every input is wrapped in <label> (label text first, input after;
 ;;; checkbox: input first, then the text). Input attribute order:
-;;; type name value <kind-specific> required aria-invalid aria-describedby.
+;;; type name value <kind-specific> required aria-invalid aria-describedby
+;;; (with the 0.9.0 field states: see below).
 ;;;
 ;;; text-input   <label>L<input type="text" name="N" [value] [placeholder] [required=""]></label>
 ;;; number-input <input type="number" name [value] [min] [max] [step] [required]>
@@ -46,7 +47,8 @@
 ;;;
 ;;; file-input   <label>L<input type="file" name="N" [accept="A"] [multiple=""]
 ;;;              [required=""] [aria-invalid aria-describedby]></label>
-;;;   (file-input name &key label accept multiple required error id attrs).
+;;;   (file-input name &key label accept multiple required description error id
+;;;   attrs).
 ;;;   No value (browsers never let a page preset a file). ACCEPT: NIL, a
 ;;;   string (split at "," into entries) or a list of strings (one entry
 ;;;   each); every entry is trimmed of spaces and must be
@@ -117,13 +119,50 @@
 ;;; The request body limit stays the server's (rpc-backend-htmx's
 ;;; :max-body-bytes, 413); MAX-SIZE is the per-field limit on top of it.
 
+;;; ---- 0.9.0 (cl-stack#1130): new inputs and field states ----
+;;;
+;;; slider       <label>L<input type="range" name [value] [min] [max] [step]></label>;
+;;;              MIN MAX STEP NIL or numbers, MIN not above MAX, STEP positive
+;;; switch       <label><input type="checkbox" role="switch" name value="VALUE"
+;;;              [checked=""]>L</label>; value default "on". Not a CHECKBOX
+;;; radio-group  <fieldset [id]>[<legend>LEGEND</legend>]<label><input type="radio"
+;;;              name="N" value="V" [checked=""]>LABEL</label>...</fieldset> (#19);
+;;;              ATTRS go on the <fieldset>, the field states on every radio, the
+;;;              description and the error fragment after the options
+;;; listbox      <label>L<select name="N" size="S" [multiple=""]><option ...>...</select></label>;
+;;;              SIZE a positive integer, default 5; VALUE a string, or with
+;;;              MULTIPLE a list of strings too. Not a SELECT-INPUT
+;;; combobox     <label>L<input type="text" name="N" list="N-options" [value]
+;;;              [placeholder]><datalist id="N-options"><option value="v">label</option>
+;;;              ...</datalist></label>
+;;; OPTIONS are SELECT-INPUT's everywhere: strings or (value . label).
+;;; Checked at construction, else CANVAS-ERROR: OPTIONS; SLIDER's MIN, MAX and
+;;; STEP; LISTBOX's VALUE and SIZE. The VALUE of a SLIDER, RADIO-GROUP or
+;;; COMBOBOX is not checked: a rejected request string renders again, as in
+;;; NUMBER-INPUT.
+;;;
+;;; Field states, on old and new inputs. The full attribute order is
+;;;   id type name value <kind-specific> required <read-only> aria-invalid
+;;;   aria-describedby, then ATTRS (%STATE-ATTRS; SWITCH has its role after type).
+;;; - READ-ONLY: readonly="" on text-input number-input date-input textarea
+;;;   combobox; aria-readonly="true" on the others. FILE-INPUT takes none.
+;;; - DESCRIPTION (a string): <small id="<name>-description">text</small> after
+;;;   the control, before the error fragment, and aria-describedby=
+;;;   "<name>-description", with an error "<name>-description <field>-error".
+;;; - CHECKBOX :checked :mixed -> aria-checked="mixed" and no checked attribute;
+;;;   any other true value is checked.
+;;; - FIELD-ERROR field message &key value (#16) -> a CANVAS-COERCION-ERROR, not
+;;;   signalled: EXPECTED :application, DETAIL and COERCION-ERROR-TEXT are
+;;;   MESSAGE alone. FIELD follows the NAME rule, MESSAGE is a string, else
+;;;   CANVAS-ERROR. Every ERROR takes it.
+
 (defclass input-component (component)
   ((name :initarg :name :reader input-name)
    (label :initarg :label :initform nil :reader input-label)
    (value :initarg :value :initform nil :reader input-value)
    (required :initarg :required :initform nil :reader input-required-p)
    (error :initarg :error :initform nil :reader input-error)
-   ;; 0.9.0 (UN, O7): stored only; rendering and validation are the solver's.
+   ;; 0.9.0: field states
    (read-only :initarg :read-only :initform nil :reader input-read-only-p)
    (description :initarg :description :initform nil :reader input-description)))
 
@@ -188,14 +227,8 @@
                      :required required :description description
                      :error error :id id :attrs attrs))
 
-;;; ---- 0.9.0 (UN) skeleton: the new inputs. Classes, slots and readers are
-;;; given; every constructor is pending (%UN-PENDING, not a CANVAS-ERROR). The
-;;; HTML, the checks and the field states (:read-only, :description,
-;;; FIELD-ERROR, :checked :mixed) are in the brief, docs/capabilities/canvas.md
-;;; section "canvas-protocol 0.9.0", and pinned by tests/field-state-test.lisp.
-;;; The old constructors above already store :read-only and :description; they
-;;; do not render or validate them yet.
-;;; SWITCH is not a CHECKBOX and LISTBOX is not a SELECT-INPUT.
+;;; 0.9.0: SWITCH is not a CHECKBOX and LISTBOX is not a SELECT-INPUT, so a
+;;; method on the older class never sees the new one.
 
 (defclass slider (input-component)
   ((min :initarg :min :initform nil :reader input-min)
@@ -203,23 +236,26 @@
    (step :initarg :step :initform nil :reader input-step)))
 
 (defun slider (name &key label value min max step required read-only description error id attrs)
-  (declare (ignore name label value min max step required read-only description error id attrs))
-  (%un-pending 'slider))
+  (%make 'slider :name name :label label :value value :min min :max max :step step
+                 :required required :read-only read-only :description description
+                 :error error :id id :attrs attrs))
 
 (defclass switch (input-component)
   ((checked :initarg :checked :initform nil :reader input-checked-p)))
 
 (defun switch (name &key label checked (value "on") read-only description error id attrs)
-  (declare (ignore name label checked value read-only description error id attrs))
-  (%un-pending 'switch))
+  (%make 'switch :name name :label label :checked checked :value value
+                 :read-only read-only :description description
+                 :error error :id id :attrs attrs))
 
 (defclass radio-group (input-component)
   ((options :initarg :options :reader input-options)
    (legend :initarg :legend :initform nil :reader radio-group-legend)))
 
 (defun radio-group (name options &key legend value required read-only description error id attrs)
-  (declare (ignore name options legend value required read-only description error id attrs))
-  (%un-pending 'radio-group))
+  (%make 'radio-group :name name :options options :legend legend :value value
+                      :required required :read-only read-only :description description
+                      :error error :id id :attrs attrs))
 
 (defclass listbox (input-component)
   ((options :initarg :options :reader input-options)
@@ -228,9 +264,10 @@
 
 (defun listbox (name options &key label value multiple (size 5) required read-only description
                                error id attrs)
-  (declare (ignore name options label value multiple size required read-only description
-                   error id attrs))
-  (%un-pending 'listbox))
+  (%make 'listbox :name name :options options :label label :value value
+                  :multiple multiple :size size
+                  :required required :read-only read-only :description description
+                  :error error :id id :attrs attrs))
 
 (defclass combobox (input-component)
   ((options :initarg :options :reader input-options)
@@ -238,14 +275,18 @@
 
 (defun combobox (name options &key label value placeholder required read-only description
                                 error id attrs)
-  (declare (ignore name options label value placeholder required read-only description
-                   error id attrs))
-  (%un-pending 'combobox))
+  (%make 'combobox :name name :options options :label label :value value
+                   :placeholder placeholder
+                   :required required :read-only read-only :description description
+                   :error error :id id :attrs attrs))
 
 (defun field-error (field message &key value)
   "0.9.0 (#16): a CANVAS-COERCION-ERROR that is not signalled; EXPECTED :application, DETAIL and COERCION-ERROR-TEXT are MESSAGE."
-  (declare (ignore field message value))
-  (%un-pending 'field-error))
+  (%check-field-name field)
+  (unless (stringp message)
+    (%canvas-error "a field error's message must be a string: ~S" message))
+  (make-condition 'canvas-coercion-error :field field :value value
+                                         :expected :application :detail message))
 
 (defstruct (uploaded-file (:constructor make-uploaded-file
                               (&key filename (media-type "application/octet-stream")
@@ -291,13 +332,47 @@
   (let ((err (input-error c)))
     (unless (or (null err) (typep err 'canvas-coercion-error))
       (%canvas-error "input :error must be a canvas-coercion-error: ~S" err)))
+  (let ((description (input-description c)))
+    (unless (or (null description) (stringp description))
+      (%canvas-error "input :description must be a string: ~S" description)))
   (call-next-method))
 
+(defun %check-options (what options)
+  "CANVAS-ERROR unless OPTIONS is a list of strings or (value . label) conses."
+  (unless (and (%proper-list-p options)
+               (every (lambda (o) (stringp (%option-value o))) options))
+    (%canvas-error "~A options must be strings or (value . label) conses: ~S" what options)))
+
 (defmethod validate-component ((c select-input))
-  (let ((options (input-options c)))
-    (unless (and (%proper-list-p options)
-                 (every (lambda (o) (stringp (%option-value o))) options))
-      (%canvas-error "select options must be strings or (value . label) conses: ~S" options)))
+  (%check-options "select" (input-options c))
+  (call-next-method))
+
+(defmethod validate-component ((c slider))
+  (let ((min (input-min c)) (max (input-max c)) (step (input-step c)))
+    (unless (and (typep min '(or null real)) (typep max '(or null real))
+                 (or (null min) (null max) (<= min max)))
+      (%canvas-error "slider :min and :max must be numbers, :min not above :max: ~S, ~S" min max))
+    (unless (or (null step) (and (realp step) (plusp step)))
+      (%canvas-error "slider :step must be a positive number: ~S" step)))
+  (call-next-method))
+
+(defmethod validate-component ((c radio-group))
+  (%check-options "radio-group" (input-options c))
+  (call-next-method))
+
+(defmethod validate-component ((c listbox))
+  (%check-options "listbox" (input-options c))
+  (let ((value (input-value c)) (size (input-size c)))
+    (unless (or (null value) (stringp value)
+                (and (input-multiple-p c) (%proper-list-p value) (every #'stringp value)))
+      (%canvas-error "listbox :value must be a string, or with :multiple a list of strings: ~S"
+                     value))
+    (unless (typep size '(integer 1))
+      (%canvas-error "listbox :size must be a positive integer: ~S" size)))
+  (call-next-method))
+
+(defmethod validate-component ((c combobox))
+  (%check-options "combobox" (input-options c))
   (call-next-method))
 
 (defun %accept-token-p (string)
@@ -363,24 +438,49 @@ validated; invalid -> CANVAS-ERROR. See the file header."
       (format nil "~4,'0D-~2,'0D-~2,'0D" (first value) (second value) (third value))
       value))
 
+(defgeneric %read-only-attrs (input)
+  (:documentation "The attributes a true :READ-ONLY adds to INPUT's control: readonly
+where HTML has it, else aria-readonly; none on a file input.")
+  (:method ((c input-component)) '(:aria-readonly "true"))
+  (:method ((c text-input)) '(:readonly t))
+  (:method ((c number-input)) '(:readonly t))
+  (:method ((c date-input)) '(:readonly t))
+  (:method ((c textarea)) '(:readonly t))
+  (:method ((c combobox)) '(:readonly t))
+  (:method ((c file-input)) '()))
+
+(defun %description-id (c)
+  (%str (input-name c) "-description"))
+
+(defun %state-attrs (c)
+  "The field states of C's control, in order: required, read-only, aria-invalid, aria-describedby."
+  (let* ((err (input-error c))
+         (ids (append (when (input-description c) (list (%description-id c)))
+                      (when err (list (%str (coercion-error-field err) "-error"))))))
+    (append (list :required (and (input-required-p c) t))
+            (when (input-read-only-p c) (%read-only-attrs c))
+            (list :aria-invalid (and err "true")
+                  :aria-describedby (and ids (format nil "~{~A~^ ~}" ids))))))
+
 (defun %control-attrs (c type &rest kind)
-  "Input attributes: id, type, name, value, KIND, required, aria-*, then the caller's attrs."
-  (let ((err (input-error c)))
-    (append (list :id (component-id c))
-            (when type (list :type type))
-            (list :name (input-name c))
-            kind
-            (list :required (and (input-required-p c) t))
-            (when err
-              (list :aria-invalid "true"
-                    :aria-describedby (%str (coercion-error-field err) "-error")))
-            (component-attrs c))))
+  "Input attributes: id, type, name, value, KIND, the field states, then the caller's attrs."
+  (append (list :id (component-id c))
+          (when type (list :type type))
+          (list :name (input-name c))
+          kind
+          (%state-attrs c)
+          (component-attrs c)))
+
+(defun %field-trailer (c)
+  "What follows C's control: the description, then the error fragment."
+  (list (when (input-description c)
+          (el :small (list :id (%description-id c)) (input-description c)))
+        (when (input-error c) (error-fragment (input-error c)))))
 
 (defun %labelled (c control &key control-first)
-  (let ((err (and (input-error c) (error-fragment (input-error c)))))
-    (if control-first
-        (el :label nil control (input-label c) err)
-        (el :label nil (input-label c) control err))))
+  (if control-first
+      (el :label nil control (input-label c) (%field-trailer c))
+      (el :label nil (input-label c) control (%field-trailer c))))
 
 (defmethod render ((c text-input))
   (%labelled c (el :input (%control-attrs c "text" :value (input-value c)
@@ -398,19 +498,24 @@ validated; invalid -> CANVAS-ERROR. See the file header."
                                           :max (%date-attr (input-max c))))))
 
 (defmethod render ((c checkbox))
-  (%labelled c (el :input (%control-attrs c "checkbox" :value (input-value c)
-                                          :checked (and (input-checked-p c) t)))
-             :control-first t))
+  (let* ((checked (input-checked-p c))
+         (mixed (eq checked :mixed)))
+    (%labelled c (el :input (%control-attrs c "checkbox" :value (input-value c)
+                                                         :checked (and checked (not mixed))
+                                                         :aria-checked (and mixed "mixed")))
+               :control-first t)))
+
+(defun %option-elements (c selected)
+  "C's options as <option>s; the values in the list SELECTED are selected."
+  (loop for option in (input-options c)
+        for v = (%option-value option)
+        collect (el :option (list :value v
+                                  :selected (and (member v selected :test #'equal) t))
+                    (%option-label option))))
 
 (defmethod render ((c select-input))
-  (let ((value (input-value c)))
-    (%labelled c (el :select (%control-attrs c nil)
-                     (loop for option in (input-options c)
-                           for v = (%option-value option)
-                           collect (el :option (list :value v
-                                                     :selected (and (stringp value)
-                                                                    (string= v value)))
-                                       (%option-label option)))))))
+  (%labelled c (el :select (%control-attrs c nil)
+                   (%option-elements c (list (input-value c))))))
 
 (defmethod render ((c textarea))
   (%labelled c (el :textarea (%control-attrs c nil :rows (input-rows c)
@@ -422,6 +527,48 @@ validated; invalid -> CANVAS-ERROR. See the file header."
     (%labelled c (el :input (%control-attrs c "file"
                                             :accept (and entries (format nil "~{~A~^,~}" entries))
                                             :multiple (and (input-multiple-p c) t))))))
+
+(defmethod render ((c slider))
+  (%labelled c (el :input (%control-attrs c "range" :value (%number-attr (input-value c))
+                                                    :min (%number-attr (input-min c))
+                                                    :max (%number-attr (input-max c))
+                                                    :step (%number-attr (input-step c))))))
+
+(defmethod render ((c switch))
+  ;; role follows type, so the attributes are written out here
+  (%labelled c (el :input (append (list :id (component-id c) :type "checkbox" :role "switch"
+                                        :name (input-name c) :value (input-value c)
+                                        :checked (and (input-checked-p c) t))
+                                  (%state-attrs c)
+                                  (component-attrs c)))
+             :control-first t))
+
+(defmethod render ((c radio-group))
+  ;; id and attrs belong to the <fieldset>, the field states to every radio
+  (el :fieldset (%own c)
+      (when (radio-group-legend c)
+        (el :legend nil (radio-group-legend c)))
+      (loop for option in (input-options c)
+            for v = (%option-value option)
+            collect (el :label nil
+                        (el :input (append (list :type "radio" :name (input-name c) :value v
+                                                 :checked (equal v (input-value c)))
+                                           (%state-attrs c)))
+                        (%option-label option)))
+      (%field-trailer c)))
+
+(defmethod render ((c listbox))
+  (let ((value (input-value c)))
+    (%labelled c (el :select (%control-attrs c nil :size (input-size c)
+                                                   :multiple (and (input-multiple-p c) t))
+                     (%option-elements c (if (listp value) value (list value)))))))
+
+(defmethod render ((c combobox))
+  (let ((list-id (%str (input-name c) "-options")))
+    (%labelled c (list (el :input (%control-attrs c "text" :list list-id
+                                                           :value (input-value c)
+                                                           :placeholder (input-placeholder c)))
+                       (el :datalist (list :id list-id) (%option-elements c '()))))))
 
 (defmethod render ((c submit-button))
   (el :button (%own c :type "submit" :name (submit-name c) :value (submit-value c))

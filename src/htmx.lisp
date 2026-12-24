@@ -108,6 +108,12 @@
 ;;; (fragment-event event tree &key id) -> stack-sse:sse-event, :event EVENT,
 ;;; :data (TO-HTML TREE), :id ID.
 
+;;; ---- 0.9.0 (#36) ----
+;;; KEY-CHORD-P string -> KEY-CHORD's canonical chord, or NIL where KEY-CHORD
+;;; signals (a non-string too). KEY-CHORD is unchanged: the "+" key and the space
+;;; bar are spelled "Plus" and "Space" ("Ctrl+Plus"), so "+", "Ctrl++", " ",
+;;; "Ctrl+ " and a key above ASCII are not chords.
+
 (defparameter +htmx-swap-styles+
   '((:inner-html . "innerHTML") (:outer-html . "outerHTML")
     (:before-begin . "beforebegin") (:after-begin . "afterbegin")
@@ -267,8 +273,8 @@ graphic character other than \"+\" (letters lowercased); else NIL."
 
 (defun key-chord-p (string)
   "0.9.0 (#36): the canonical chord of STRING, or NIL where KEY-CHORD would signal. Never signals."
-  (declare (ignore string))
-  (%un-pending 'key-chord-p))
+  (handler-case (key-chord string)
+    (canvas-error () nil)))
 
 (defun %listens-for-keys-p (trigger)
   "One comma-separated spec of TRIGGER, trimmed, has +CANVAS-KEY-EVENT+ as its
