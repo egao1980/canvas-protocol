@@ -139,6 +139,18 @@
       (listbox "age" '("1") :size 2 :error (age-error))))
   (html= expected component))
 
+(deftest-parametrize listbox-multiple-takes-one-string
+    ((expected component)
+     ;; with MULTIPLE a single string VALUE is a selection of one
+     ("<label><select name='c' size='5' multiple=''><option value='r'>r</option><option value='g' selected=''>g</option></select></label>"
+      (listbox "c" '("r" "g") :multiple t :value "g"))
+     ("<label><select name='c' size='5' multiple=''><option value='r'>r</option><option value='g' selected=''>g</option></select></label>"
+      (listbox "c" '("r" "g") :multiple t :value '("g")))
+     ;; a value that is no option selects nothing
+     ("<label><select name='c' size='5' multiple=''><option value='r'>r</option></select></label>"
+      (listbox "c" '("r") :multiple t :value "x")))
+  (html= expected component))
+
 (deftest-parametrize combobox-html
     ((expected component)
      ;; the datalist id is <name>-options; the datalist follows the input inside the label

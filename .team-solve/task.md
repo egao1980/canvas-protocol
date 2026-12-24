@@ -15,7 +15,7 @@ Lane rules for every step agent: `.team-solve/lane-rules.md`. Read them first.
 1. **Leaves** `heading separator progress image icon link item-list`, **containers** `toolbar status-bar scroll split` and the **tree** `tree tree-item`: exact HTML, attribute order (id, own attributes, `:attrs`) and the constructor checks (`canvas-error`). Skeleton: `src/vocabulary.lisp`.
 2. **Inputs** `slider switch radio-group listbox combobox` (canvas-protocol#19 is the radio group). Skeleton: `src/forms.lisp`, after `file-input`.
 3. **Field states (O7)** on every input, old and new: `:read-only`, `:description`, `field-error` (canvas-protocol#16) through every `:error`, `checkbox … :checked :mixed`. The old constructors already take and store `:read-only` and `:description` (`file-input`: `:description` only); they do not render or validate them yet.
-4. **canvas-protocol#36**: `key-chord` for `"+"` and `" "` and for one graphic character above ASCII, `key-chord-p`, `parse-sort-string`; `parse-sort` keeps its two arguments and its answers.
+4. **canvas-protocol#36**: the additions are `key-chord-p` (the canonical chord, or NIL where `key-chord` would signal, a non-string too; it never signals) and `parse-sort-string`. `key-chord` is unchanged: it keeps every 0.8.1 answer and refusal (`"+"`, `"Ctrl++"`, `" "`, `"Ctrl+ "` and a key above ASCII stay refused; the keys are spelled `"Plus"` and `"Space"`). `parse-sort` keeps its two arguments and its answers.
 5. **canvas-protocol#21**: `cell-text`.
 6. The closed `data-*` vocabulary gains `data-scroll`, `data-split`, `data-pane`, `data-position` and `data-icon`: style them in `assets/canvas.css` and update `assets/SHA256SUMS` to the new sum.
 7. Bump `canvas-protocol.asd` to **0.9.0**. Update the file headers (each `src/*.lisp` header states its components' exact HTML and rules: `vocabulary.lisp` gets a real one, `forms.lisp`, `htmx.lisp` and `table.lisp` gain the 0.9.0 rules) and `README.md`.
@@ -38,9 +38,9 @@ Lane rules for every step agent: `.team-solve/lane-rules.md`. Read them first.
 | `tests/un-issues-test.lisp` | canvas-protocol#36 and #21 |
 | `tests/un-gallery-test.lisp` | every new component through `csp-violations`, `page` and `freeze` |
 
-At the contract commit 253 of the 308 new cases fail (on `%un-pending`, or on an assertion where an old constructor or `key-chord` lacks the new behaviour) and the 226 cases of 0.8.1 pass. Done is: `asdf:test-system "canvas-protocol"` passes.
+At the contract commit 263 of the 333 new cases fail (on `%un-pending`, or on an assertion where an old constructor lacks the new behaviour) and the 226 cases of 0.8.1 pass. The 70 new cases that pass pin what must not change. Done is: `asdf:test-system "canvas-protocol"` passes.
 
-**One conflict to check before you start.** `key-chord-refusals` in `tests/hx-attributes-test.lisp` (0.8.1) lists `"+"`, `"Ctrl++"`, `" "`, `"Ctrl+ "` and `é` among the chords `key-chord` refuses. The brief (canvas-protocol#36) makes those five valid, and `tests/un-issues-test.lisp` pins that. If that list still holds the five when you start, both cannot pass: implement the brief, leave `tests/` alone, write the file and the rows in `.team-solve/notes.md`, and say so in your reply. The coordinator decides the test change.
+Three readings the tests pin, so there is no choice to make: `progress` prints no `max` when `(= max 1)` (`1.0` too); `image` takes any non-empty string as an asset name, with no `asset-name-p` check (`icon` has it), and a NIL URL from the resolver leaves `src` out; `listbox` with `:multiple` takes a single string `:value` as a selection of one.
 
 ## Read-only
 

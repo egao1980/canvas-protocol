@@ -54,6 +54,15 @@
       (progress :value 3 :max 10 :label "Load" :id "p" :attrs '(:lang "en"))))
   (html= expected component))
 
+(deftest-parametrize progress-max-one-is-not-printed
+    ((expected component)
+     ;; MAX is printed unless (= max 1): 1.0 and 1 alike
+     ("<progress></progress>" (progress :max 1.0))
+     ("<progress value='0.5'></progress>" (progress :value 0.5 :max 1.0))
+     ("<progress value='1.0'></progress>" (progress :value 1.0 :max 1.0d0))
+     ("<progress value='1' max='2.0'></progress>" (progress :value 1 :max 2.0)))
+  (html= expected component))
+
 (deftest-parametrize image-html
     ((expected component)
      ;; an asset name goes through RESOLVE-ASSET-URL (the fake: /a/<name>)
@@ -64,6 +73,18 @@
      ("<img src='/t/CANVAS-PROTOCOL/TESTS::PEOPLE?sort=age' alt='A &lt; B'>"
       (image (canvas-link 'people :sort "age") :alt "A < B")))
   (html= expected component))
+
+(deftest image-source-is-any-asset-name
+  ;; a string SOURCE is an asset name as given: any non-empty string, with no
+  ;; ASSET-NAME-P check (ICON has that check, IMAGE does not)
+  (ok (not (asset-name-p "a b.png")))
+  (ok (string= (dq "<img src='/a/a b.png' alt=''>") (html (image "a b.png" :alt ""))))
+  (ok (string= (dq "<img src='/a/img/logo.png' alt='Logo'>")
+               (html (image "img/logo.png" :alt "Logo"))))
+  ;; a NIL URL from the resolver leaves src out
+  (ok (string= (dq "<img alt=''>") (inert (image "a b.png" :alt ""))))
+  ;; the empty string is no asset name
+  (ok (signals (setf *un-sink* (image "" :alt "")) 'canvas-error)))
 
 (deftest-parametrize icon-html
     ((expected component)
