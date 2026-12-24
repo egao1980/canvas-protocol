@@ -18,6 +18,16 @@
   "Stub marker for the H4h-0 team-solve run. Not a CANVAS-ERROR on purpose."
   (error 'h4h0-pending :name name))
 
+(define-condition un-pending (error)
+  ((name :initarg :name :reader un-pending-name))
+  (:report (lambda (c s)
+             (format s "UN pending: ~A is not implemented yet (canvas-protocol 0.9.0)"
+                     (un-pending-name c)))))
+
+(defun %un-pending (name)
+  "Stub marker for the UN team-solve run (0.9.0). Not a CANVAS-ERROR on purpose."
+  (error 'un-pending :name name))
+
 (define-condition canvas-error (error)
   ((message :initarg :message :initform nil :reader canvas-error-message))
   (:report (lambda (c s)

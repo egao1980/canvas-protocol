@@ -95,6 +95,60 @@
    #:input-name #:input-label #:input-value #:input-required-p #:input-error
    #:input-placeholder #:input-min #:input-max #:input-step #:input-checked-p
    #:input-options #:input-rows #:input-accept #:input-multiple-p
-   #:submit-label #:submit-name #:submit-value #:*canvas-csp* #:app-asset-names #:with-app-assets))
+   #:submit-label #:submit-name #:submit-value #:*canvas-csp* #:app-asset-names #:with-app-assets
+   ;; 0.9.0 (UN): the wider vocabulary
+   #:heading
+   #:heading-text
+   #:heading-level
+   #:separator
+   #:separator-orientation
+   #:progress
+   #:progress-value
+   #:progress-max
+   #:progress-label
+   #:image
+   #:image-source
+   #:image-alt
+   #:image-width
+   #:image-height
+   #:icon
+   #:icon-name
+   #:icon-label
+   #:link
+   #:link-label
+   #:link-target
+   #:item-list
+   #:item-list-items
+   #:item-list-ordered-p
+   #:toolbar
+   #:toolbar-label
+   #:toolbar-orientation
+   #:status-bar
+   #:scroll
+   #:scroll-direction
+   #:scroll-label
+   #:split
+   #:split-direction
+   #:split-position
+   #:slider
+   #:switch
+   #:radio-group
+   #:listbox
+   #:combobox
+   #:input-size
+   #:input-read-only-p
+   #:input-description
+   #:radio-group-legend
+   #:tree
+   #:tree-label
+   #:tree-multiple-p
+   #:tree-item
+   #:tree-item-label
+   #:tree-item-open-p
+   #:tree-item-selected-p
+   #:field-error
+   #:key-chord-p
+   #:parse-sort-string
+   #:cell-text))
 
 (in-package #:canvas-protocol)

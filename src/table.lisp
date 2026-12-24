@@ -131,6 +131,11 @@
       (when column
         (values column descending)))))
 
+(defun parse-sort-string (sort)
+  "0.9.0 (#36): \"name\" / \"-name\" -> (values name descending-p); NIL for NIL, \"\", \"-\" and a non-string."
+  (declare (ignore sort))
+  (%un-pending 'parse-sort-string))
+
 (defun %cell-value (column row)
   (let ((accessor (column-accessor column)))
     (if (keywordp accessor)
@@ -144,6 +149,11 @@
           ((null value) "")
           ((stringp value) value)
           (t (princ-to-string value)))))
+
+(defun cell-text (row column)
+  "0.9.0 (#21): the text TABLE shows in the cell of ROW under COLUMN, a string."
+  (declare (ignore row column))
+  (%un-pending 'cell-text))
 
 (defun sort-rows (rows columns sort)
   (let ((copy (copy-seq rows)))

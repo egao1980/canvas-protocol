@@ -265,6 +265,11 @@ graphic character other than \"+\" (letters lowercased); else NIL."
             (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
             key)))
 
+(defun key-chord-p (string)
+  "0.9.0 (#36): the canonical chord of STRING, or NIL where KEY-CHORD would signal. Never signals."
+  (declare (ignore string))
+  (%un-pending 'key-chord-p))
+
 (defun %listens-for-keys-p (trigger)
   "One comma-separated spec of TRIGGER, trimmed, has +CANVAS-KEY-EVENT+ as its
 first space-separated token."

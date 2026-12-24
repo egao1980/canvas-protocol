@@ -122,61 +122,130 @@
    (label :initarg :label :initform nil :reader input-label)
    (value :initarg :value :initform nil :reader input-value)
    (required :initarg :required :initform nil :reader input-required-p)
-   (error :initarg :error :initform nil :reader input-error)))
+   (error :initarg :error :initform nil :reader input-error)
+   ;; 0.9.0 (UN, O7): stored only; rendering and validation are the solver's.
+   (read-only :initarg :read-only :initform nil :reader input-read-only-p)
+   (description :initarg :description :initform nil :reader input-description)))
 
 (defclass text-input (input-component)
   ((placeholder :initarg :placeholder :initform nil :reader input-placeholder)))
 
-(defun text-input (name &key label value placeholder required error id attrs)
+(defun text-input (name &key label value placeholder required read-only description error id attrs)
   (%make 'text-input :name name :label label :value value :placeholder placeholder
-                     :required required :error error :id id :attrs attrs))
+                     :required required :read-only read-only :description description
+                     :error error :id id :attrs attrs))
 
 (defclass number-input (input-component)
   ((min :initarg :min :initform nil :reader input-min)
    (max :initarg :max :initform nil :reader input-max)
    (step :initarg :step :initform nil :reader input-step)))
 
-(defun number-input (name &key label value min max step required error id attrs)
+(defun number-input (name &key label value min max step required read-only description error id attrs)
   (%make 'number-input :name name :label label :value value :min min :max max :step step
-                       :required required :error error :id id :attrs attrs))
+                       :required required :read-only read-only :description description
+                       :error error :id id :attrs attrs))
 
 (defclass date-input (input-component)
   ((min :initarg :min :initform nil :reader input-min)
    (max :initarg :max :initform nil :reader input-max)))
 
-(defun date-input (name &key label value min max required error id attrs)
+(defun date-input (name &key label value min max required read-only description error id attrs)
   (%make 'date-input :name name :label label :value value :min min :max max
-                     :required required :error error :id id :attrs attrs))
+                     :required required :read-only read-only :description description
+                     :error error :id id :attrs attrs))
 
 (defclass checkbox (input-component)
   ((checked :initarg :checked :initform nil :reader input-checked-p)))
 
-(defun checkbox (name &key label checked (value "on") error id attrs)
+(defun checkbox (name &key label checked (value "on") read-only description error id attrs)
   (%make 'checkbox :name name :label label :checked checked :value value
+                   :read-only read-only :description description
                    :error error :id id :attrs attrs))
 
 (defclass select-input (input-component)
   ((options :initarg :options :reader input-options)))
 
-(defun select-input (name options &key label value required error id attrs)
+(defun select-input (name options &key label value required read-only description error id attrs)
   (%make 'select-input :name name :options options :label label :value value
-                       :required required :error error :id id :attrs attrs))
+                       :required required :read-only read-only :description description
+                       :error error :id id :attrs attrs))
 
 (defclass textarea (input-component)
   ((rows :initarg :rows :initform nil :reader input-rows)
    (placeholder :initarg :placeholder :initform nil :reader input-placeholder)))
 
-(defun textarea (name &key label value rows placeholder required error id attrs)
+(defun textarea (name &key label value rows placeholder required read-only description error id attrs)
   (%make 'textarea :name name :label label :value value :rows rows :placeholder placeholder
-                   :required required :error error :id id :attrs attrs))
+                   :required required :read-only read-only :description description
+                   :error error :id id :attrs attrs))
 
 (defclass file-input (input-component)
   ((accept :initarg :accept :initform nil :reader input-accept)
    (multiple :initarg :multiple :initform nil :reader input-multiple-p)))
 
-(defun file-input (name &key label accept multiple required error id attrs)
+(defun file-input (name &key label accept multiple required description error id attrs)
   (%make 'file-input :name name :label label :accept accept :multiple multiple
-                     :required required :error error :id id :attrs attrs))
+                     :required required :description description
+                     :error error :id id :attrs attrs))
+
+;;; ---- 0.9.0 (UN) skeleton: the new inputs. Classes, slots and readers are
+;;; given; every constructor is pending (%UN-PENDING, not a CANVAS-ERROR). The
+;;; HTML, the checks and the field states (:read-only, :description,
+;;; FIELD-ERROR, :checked :mixed) are in the brief, docs/capabilities/canvas.md
+;;; section "canvas-protocol 0.9.0", and pinned by tests/field-state-test.lisp.
+;;; The old constructors above already store :read-only and :description; they
+;;; do not render or validate them yet.
+;;; SWITCH is not a CHECKBOX and LISTBOX is not a SELECT-INPUT.
+
+(defclass slider (input-component)
+  ((min :initarg :min :initform nil :reader input-min)
+   (max :initarg :max :initform nil :reader input-max)
+   (step :initarg :step :initform nil :reader input-step)))
+
+(defun slider (name &key label value min max step required read-only description error id attrs)
+  (declare (ignore name label value min max step required read-only description error id attrs))
+  (%un-pending 'slider))
+
+(defclass switch (input-component)
+  ((checked :initarg :checked :initform nil :reader input-checked-p)))
+
+(defun switch (name &key label checked (value "on") read-only description error id attrs)
+  (declare (ignore name label checked value read-only description error id attrs))
+  (%un-pending 'switch))
+
+(defclass radio-group (input-component)
+  ((options :initarg :options :reader input-options)
+   (legend :initarg :legend :initform nil :reader radio-group-legend)))
+
+(defun radio-group (name options &key legend value required read-only description error id attrs)
+  (declare (ignore name options legend value required read-only description error id attrs))
+  (%un-pending 'radio-group))
+
+(defclass listbox (input-component)
+  ((options :initarg :options :reader input-options)
+   (multiple :initarg :multiple :initform nil :reader input-multiple-p)
+   (size :initarg :size :initform 5 :reader input-size)))
+
+(defun listbox (name options &key label value multiple (size 5) required read-only description
+                               error id attrs)
+  (declare (ignore name options label value multiple size required read-only description
+                   error id attrs))
+  (%un-pending 'listbox))
+
+(defclass combobox (input-component)
+  ((options :initarg :options :reader input-options)
+   (placeholder :initarg :placeholder :initform nil :reader input-placeholder)))
+
+(defun combobox (name options &key label value placeholder required read-only description
+                                error id attrs)
+  (declare (ignore name options label value placeholder required read-only description
+                   error id attrs))
+  (%un-pending 'combobox))
+
+(defun field-error (field message &key value)
+  "0.9.0 (#16): a CANVAS-COERCION-ERROR that is not signalled; EXPECTED :application, DETAIL and COERCION-ERROR-TEXT are MESSAGE."
+  (declare (ignore field message value))
+  (%un-pending 'field-error))
 
 (defstruct (uploaded-file (:constructor make-uploaded-file
                               (&key filename (media-type "application/octet-stream")
