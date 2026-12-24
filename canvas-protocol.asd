@@ -46,7 +46,8 @@
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
 (defsystem "canvas-protocol/tests"
-  :depends-on ("canvas-protocol" (:version "rove" "0.11.1")
+  :depends-on ("canvas-protocol" (:version "rove" "0.15.1")
+               (:version "rove-fixtures" "0.1.2")
                (:version "crypto-protocol" "0.2.0")
                (:version "crypto-backend-ironclad" "0.2.1"))
   :pathname "tests"
