@@ -47,6 +47,15 @@
 ;;; VALUE< a b: NIL before everything; reals by <; reals before strings;
 ;;; strings by STRING<; otherwise by PRINC-TO-STRING with STRING<.
 
+;;; ---- 0.9.0 ----
+;;; PARSE-SORT-STRING sort -> (values name descending-p) for "name" / "-name",
+;;; NIL for NIL, "", "-" and a non-string (#36). It knows no columns; PARSE-SORT
+;;; is it plus the lookup of a sortable column.
+;;; CELL-TEXT row column -> the text TABLE shows in that cell: the accessor's
+;;; value through FORMAT, unescaped (#21). A number from FORMAT is printed as
+;;; TABLE prints it, NIL is ""; a node, component or list is not text ->
+;;; CANVAS-ERROR.
+
 (defclass table-column ()
   ((header :initarg :header :reader column-header)
    (accessor :initarg :accessor :reader column-accessor)
@@ -119,17 +128,23 @@
         (t (and (string< (princ-to-string a) (princ-to-string b)) t))))
 
 (defun parse-sort (sort columns)
-  (when (and (stringp sort) (plusp (length sort)))
-    (let* ((descending (char= (char sort 0) #\-))
-           (name (if descending (subseq sort 1) sort))
-           (column (and (plusp (length name))
-                        (find-if (lambda (col)
-                                   (and (column-sortable-p col)
-                                        (stringp (column-name col))
-                                        (string= name (column-name col))))
-                                 columns))))
+  (multiple-value-bind (name descending) (parse-sort-string sort)
+    (let ((column (and name
+                       (find-if (lambda (col)
+                                  (and (column-sortable-p col)
+                                       (stringp (column-name col))
+                                       (string= name (column-name col))))
+                                columns))))
       (when column
         (values column descending)))))
+
+(defun parse-sort-string (sort)
+  "0.9.0 (#36): \"name\" / \"-name\" -> (values name descending-p); NIL for NIL, \"\", \"-\" and a non-string."
+  (when (and (stringp sort) (plusp (length sort)))
+    (let* ((descending (char= (char sort 0) #\-))
+           (name (if descending (subseq sort 1) sort)))
+      (when (plusp (length name))
+        (values name descending)))))
 
 (defun %cell-value (column row)
   (let ((accessor (column-accessor column)))
@@ -144,6 +159,17 @@
           ((null value) "")
           ((stringp value) value)
           (t (princ-to-string value)))))
+
+(defun cell-text (row column)
+  "0.9.0 (#21): the text TABLE shows in the cell of ROW under COLUMN, a string. See the file header."
+  (let ((content (%cell-content column row)))
+    (typecase content
+      (string content)
+      (null "")
+      ;; as RENDER prints a number
+      (real (let ((*print-base* 10) (*print-radix* nil))
+              (princ-to-string content)))
+      (t (%canvas-error "the cell of column ~S is not text: ~S" (column-header column) content)))))
 
 (defun sort-rows (rows columns sort)
   (let ((copy (copy-seq rows)))

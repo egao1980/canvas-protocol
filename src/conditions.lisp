@@ -9,6 +9,9 @@
 ;;; coercion type with the expectations :file :max-size :accept, and
 ;;; CANVAS-UPLOAD-TOO-LARGE (forms.lisp).
 
+;;; 0.9.0 adds the expectation :application, made by FIELD-ERROR (forms.lisp):
+;;; the detail is the application's own message.
+
 (define-condition h4h0-pending (error)
   ((name :initarg :name :reader h4h0-pending-name))
   (:report (lambda (c s)
@@ -69,14 +72,15 @@ violation, in the same order: STACK-POLICY:POLICY-PROOF-TEXT says why."))
    (value :initarg :value :initform nil :reader coercion-error-value)
    (expected :initarg :expected :reader coercion-error-expected
              :documentation "One of :required :integer :float :boolean :date :choice :min :max,
-or for :file (0.2.0) :file :max-size :accept.")
+or for :file (0.2.0) :file :max-size :accept, or :application (0.9.0, FIELD-ERROR).")
    (detail :initarg :detail :initform nil :reader coercion-error-detail
            :documentation "The bound for :min / :max / :max-size, the choice values for :choice,
-the accept entries for :accept, else NIL."))
+the accept entries for :accept, the message for :application, else NIL."))
   (:report (lambda (c s) (write-string (coercion-error-text c) s))))
 
 (defun coercion-error-text (condition)
-  "The user-facing message of a coercion error: \"<field> <problem>\"."
+  "The user-facing message of a coercion error: \"<field> <problem>\", or the
+application's own message alone for a FIELD-ERROR (:application)."
   (let ((field (coercion-error-field condition))
         (detail (coercion-error-detail condition)))
     (ecase (coercion-error-expected condition)
@@ -90,7 +94,8 @@ the accept entries for :accept, else NIL."))
       (:max (format nil "~A must be at most ~A" field detail))
       (:file (format nil "~A must be a file" field))
       (:max-size (format nil "~A must be at most ~D bytes" field detail))
-      (:accept (format nil "~A must be a file of type: ~{~A~^, ~}" field detail)))))
+      (:accept (format nil "~A must be a file of type: ~{~A~^, ~}" field detail))
+      (:application detail))))
 
 (define-condition canvas-upload-too-large (canvas-coercion-error)
   ((size :initarg :size :reader upload-error-size
