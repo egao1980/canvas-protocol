@@ -1,7 +1,7 @@
 ---
 system: canvas-protocol
 test-system: canvas-protocol/tests
-brief: ../cl-stack/docs/capabilities/canvas.md
+brief: ../lane-cl-stack-ui-un-5c1a/docs/capabilities/canvas.md
 ---
 
 # canvas-protocol 0.9.0 — the wider vocabulary (slice UN, cl-stack#1130)
@@ -44,5 +44,5 @@ Three readings the tests pin, so there is no choice to make: `progress` prints n
 
 ## Read-only
 
-- `tests/` (all of it), this file, and the brief `../cl-stack/docs/capabilities/canvas.md`.
+- `tests/` (all of it), this file, and the brief `../lane-cl-stack-ui-un-5c1a/docs/capabilities/canvas.md`.
 - A test that cannot pass: stop that part, write the file, the line and the proposed fix in `.team-solve/notes.md`, and say so in your reply.
