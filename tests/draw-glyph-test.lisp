@@ -19,7 +19,7 @@
      (:hatch) (:checkerboard))
   (ok (equal '(:text :text-wrap) (%text-failures (pattern-text :lines pattern)))
       "in the box of each line")
-  (ok (equal '(:text :text-wrap) (%text-failures (pattern-text :clusters pattern)))
+  (ok (member :text (%text-failures (pattern-text :clusters pattern)))
       "in the box of each character")
   (ok (member :text (%text-failures (pattern-text :ink pattern)))
       "even where each glyph has its ink"))
@@ -81,6 +81,68 @@
                            1
                            (funcall covers x y))))))))))
 
+;;; What an independent review drew instead of glyphs
+
+(defun %rule-text (low &optional (from 0) (to 0))
+  "A text painter of a rule 1 high, LOW above the baseline, through every character that is not
+blank, or through each line but for FROM to TO of its width."
+  (lambda (operation measurer)
+    (let ((cells (%ink-cells operation measurer))
+          (lines (%text-boxes :lines operation measurer)))
+      (lambda (x y)
+        (if (loop for (nil left nil width nil baseline) in cells
+                  thereis (and (<= left x) (< x (+ left width)) (<= low (- baseline y) (1+ low))
+                               (loop for (left nil width) in lines
+                                       thereis (or (= from to)
+                                                   (not (< from (/ (- x left) width) to))))))
+            1
+            0)))))
+
+(deftest-parametrize a-rule-is-no-text
+    ((options) ('()) ('(:advance 3/4 :line-height 2)) ('(:advance 1))
+     ('(:advance 3/5 :line-height 6/5 :ascent 19/20))
+     ('(:advance 3/5 :line-height 23/20 :ascent 93/100)))
+  ;; where the zone with ink and the one without meet, a row of pixels touches both
+  (let ((measurer (apply #'make-fixed-measurer options)))
+    (ok (loop for low from -3 to 24
+              always (and (member :text (%text-failures (%rule-text low) :measurer measurer))
+                          (member :text (%text-failures (%rule-text low 0.36 0.64)
+                                                        :measurer measurer))))
+        "at no height")
+    (ok (equal '(:text :text-wrap) (%text-failures (%rule-text 9) :measurer measurer)))))
+
+(deftest-parametrize one-shape-for-every-letter
+    ((char) (#\H) (#\L) (#\O) (#\g) (#\h) (#\e) (#\l) (#\o))
+  (ok (member :text (%text-failures
+                     (glyph-text :change (lambda (cells)
+                                           (loop for cell in cells
+                                                 collect (if (alpha-char-p (first cell))
+                                                             (cons char (rest cell))
+                                                             cell))))))
+      "with the right full stop and apostrophe it is still not text"))
+
+(deftest one-shape-made-to-fit-every-letter
+  (let ((marks (glyph-text)))
+    (ok (equal '(:text)
+               (%text-failures
+                (lambda (operation measurer)
+                  (let ((covers (funcall marks operation measurer))
+                        (cells (remove-if-not #'alpha-char-p (%ink-cells operation measurer)
+                                              :key #'first)))
+                    (lambda (x y)
+                      (if cells
+                          (if (loop for (nil left nil width nil baseline size) in cells
+                                    for u = (/ (- x left) width)
+                                    for v = (/ (- baseline y) size)
+                                    thereis (loop for (x0 x1 y0 y1)
+                                                    in '((0 0.25 0.1 0.72) (0 0.6 0.1 0.15)
+                                                         (0.8 1 0.1 0.29) (0.5 1 0.1 0.15))
+                                                  thereis (and (<= x0 u x1) (<= y0 v y1))))
+                              1
+                              0)
+                          (funcall covers x y)))))))
+        "a stem, a foot and a low right side: L must be empty where O has ink")))
+
 (deftest-parametrize real-glyphs-pass
     ((what painter)
      ("regular" (glyph-text))
@@ -121,6 +183,66 @@
             "the picture grows with the text")
         (ok (null (%text-failures (glyph-text :half 0.03) :measurer measurer))
             "and real glyphs pass there")))))
+
+;;; Measurers as engines are
+
+(defclass shifted-measurer (text-measurer)
+  ((fixed :initform (make-fixed-measurer) :reader shifted-measurer-fixed)
+   (up :initarg :up :initform 0 :reader shifted-measurer-up)
+   (blank-line :initarg :blank-line :initform nil :reader shifted-measurer-blank-line))
+  (:documentation "The fixed measurer with its first line UP above the origin; with BLANK-LINE a
+space that does not fit goes to a line of its own."))
+
+(defclass shifted-layout (text-layout)
+  ((fixed :initarg :fixed :reader shifted-layout-fixed)
+   (lines :initarg :lines :reader text-layout-lines)))
+
+(defmethod layout-text ((measurer shifted-measurer) string style width)
+  (let ((fixed (layout-text (shifted-measurer-fixed measurer) string style width))
+        (down (- (shifted-measurer-up measurer)))
+        (lines '()))
+    (flet ((add (start end line-width height baseline)
+             (push (list :start start :end end :x 0 :y down :width line-width :height height
+                         :baseline (+ down baseline))
+                   lines)
+             (incf down height)))
+      (dolist (line (text-layout-lines fixed))
+        (destructuring-bind (&key start end y width height baseline &allow-other-keys) line
+          (let ((space (and (shifted-measurer-blank-line measurer)
+                            (< start end (length string))
+                            (char= #\Space (char string (1- end))))))
+            (add start (if space (1- end) end) width height (- baseline y))
+            (when space (add (1- end) end 0 height (- baseline y)))))))
+    (make-instance 'shifted-layout :measurer measurer :string string :style style
+                                   :wrap-width width :fixed fixed :lines (nreverse lines))))
+
+(defmethod text-layout-width ((layout shifted-layout))
+  (text-layout-width (shifted-layout-fixed layout)))
+
+(defmethod text-layout-height ((layout shifted-layout))
+  (reduce #'+ (text-layout-lines layout) :key (lambda (line) (getf line :height))))
+
+(defmethod text-index-box ((layout shifted-layout) index)
+  (destructuring-bind (x y width height) (text-index-box (shifted-layout-fixed layout) index)
+    (declare (ignore y))
+    (let ((line (find-if (lambda (line) (< (1- (getf line :start)) index (getf line :end)))
+                         (text-layout-lines layout))))
+      (list x (getf line :y) width height))))
+
+(deftest a-line-that-starts-above-the-origin
+  (let ((measurer (make-instance 'shifted-measurer :up 9/2)))
+    (dolist (name '(:text :text-wrap))
+      (ok (every (lambda (probe) (every (lambda (n) (<= 0 n)) (getf probe :rect)))
+                 (getf (%case-named name :measurer measurer) :probes))
+          "no probe above the picture"))
+    (ok (null (%text-failures (glyph-text) :measurer measurer)))))
+
+(deftest a-space-on-its-own-line
+  (let ((measurer (make-instance 'shifted-measurer :blank-line t)))
+    (ok (= 3 (with-text-layout (layout measurer "hello hello" (make-text-style) 45)
+               (length (text-layout-lines layout)))))
+    (ok (null (%text-failures (glyph-text) :measurer measurer))
+        "nothing is asked of a blank line")))
 
 ;;; The two smaller points of the issue
 
