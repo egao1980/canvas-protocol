@@ -110,9 +110,35 @@
 
 ;;; ---- 0.9.0 (#36) ----
 ;;; KEY-CHORD-P string -> KEY-CHORD's canonical chord, or NIL where KEY-CHORD
-;;; signals (a non-string too). KEY-CHORD is unchanged: the "+" key and the space
-;;; bar are spelled "Plus" and "Space" ("Ctrl+Plus"), so "+", "Ctrl++", " ",
-;;; "Ctrl+ " and a key above ASCII are not chords.
+;;; signals (a non-string too). The "+" key and the space bar are spelled "Plus"
+;;; and "Space" ("Ctrl+Plus"), so "+", "Ctrl++", " " and "Ctrl+ " are not chords.
+;;;
+;;; ---- 0.10.0 (#42) ----
+;;; The owner's decision (2026-12-25): one character above ASCII may be the key of
+;;; a chord ("Ctrl+" and e acute); "+" and space stay refused. The rest of this
+;;; note is the contract's reading of it.
+;;; - One character: after NFC, one base character and any combining marks
+;;;   (General_Category M*), which is what a KeyboardEvent.key string can hold (UI
+;;;   Events). The base is a letter, number, punctuation mark or symbol (L*, N*,
+;;;   P*, S*). Refused: controls, format characters, private use, surrogates and
+;;;   unassigned (C*), every kind of space (Z*; data-canvas-keys is split at white
+;;;   space), a mark alone, two base characters (an emoji sequence).
+;;; - Canonical form: NFC, in the lower case of JavaScript's toLowerCase (the
+;;;   root locale's full mapping), then NFC again. NFC may land on ASCII (KELVIN SIGN
+;;;   -> "k", GREEK QUESTION MARK -> ";"). No compatibility folding: a full-width
+;;;   "+" (U+FF0B) is its own key, not "Plus".
+;;; - Shift goes with a key whose lower and upper case differ, as with a-z; any
+;;;   other key refuses it (a CJK, Hebrew or Arabic letter, a currency sign),
+;;;   because the browser reports the shifted character itself.
+;;; - KEY-CHORD-P answers the canonical chord. It never signals.
+;;; - data-canvas-keys and the request parameter "key" carry the character itself.
+;;;   aria-keyshortcuts takes the same key, with Ctrl written Control; nothing here
+;;;   writes that attribute.
+;;; - The key is the logical one: a layout that has no e acute cannot press
+;;;   "Ctrl+" e acute. A chord for the key's position is #45.
+;;; - The Unicode properties, case and NFC are unicode-protocol's (cl-stack-unicode);
+;;;   a chord in ASCII never calls it. canvas-keys.js does the same with the
+;;;   browser's normalize, toLowerCase and \p{M}.
 
 (defparameter +htmx-swap-styles+
   '((:inner-html . "innerHTML") (:outer-html . "outerHTML")

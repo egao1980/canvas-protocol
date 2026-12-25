@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.9.1"
+  :version "0.10.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -17,7 +17,9 @@
                ;; 0.5.0: the SVG allowlist and accept matching are policies (#10)
                (:version "policy-protocol" "0.4.1")
                (:version "logic-protocol" "0.3.0")
-               (:version "logic-backend-datalog" "0.3.0"))
+               (:version "logic-backend-datalog" "0.3.0")
+               ;; 0.10.0: a chord key above ASCII: properties, case, NFC (#42)
+               (:version "cl-stack-unicode" "0.1.0"))
   :serial t
   :components ((:module "assets"
                 :components ((:static-file "htmx.min.js")
@@ -82,6 +84,8 @@
                (:file "field-state-test")
                (:file "tree-component-test")
                (:file "un-issues-test")
+               ;; 0.10.0 (canvas-protocol#42)
+               (:file "unicode-chord-test")
                (:file "un-gallery-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
