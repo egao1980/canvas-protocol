@@ -123,7 +123,7 @@ blank, or through each line but for FROM to TO of its width."
 
 (deftest one-shape-made-to-fit-every-letter
   (let ((marks (glyph-text)))
-    (ok (equal '(:text)
+    (ok (equal '(:text :text-wrap)
                (%text-failures
                 (lambda (operation measurer)
                   (let ((covers (funcall marks operation measurer))

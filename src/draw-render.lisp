@@ -99,10 +99,11 @@ operation here and establishes no restarts of its own.
 
 SKIP-OPERATION: nothing. USE-PLACEHOLDER: DRAW-OPERATION-PLACEHOLDER with the renderer's
 measurer; for a :CLIP-PATH or :CLIP-ROUNDED-RECT the :CLIP-RECT of its bounds, so that what
-follows stays inside them. What stands in is never a thing that RENDERER-UNSUPPORTED-FEATURES
-names: then it is nothing, as with SKIP-OPERATION. A layer becomes ((:save)) by either, so the
-list stays balanced. A clip that becomes nothing no longer cuts what follows it, which is then
-drawn whole: a handler that must not let that happen declines, and the error stands."
+follows stays inside them; for a text that the measurer cannot lay out, nothing. What stands in
+is never a thing that RENDERER-UNSUPPORTED-FEATURES names: then it is nothing, as with
+SKIP-OPERATION. A layer becomes ((:save)) by either, so the list stays balanced. A clip that
+becomes nothing no longer cuts what follows it, which is then drawn whole: a handler that must
+not let that happen declines, and the error stands."
   (restart-case (error 'unsupported-draw-operation :operation operation :index index
                                                    :renderer renderer :feature feature)
     (skip-operation ()

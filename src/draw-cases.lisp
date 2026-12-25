@@ -251,16 +251,20 @@
 ;;; where well-known letters have ink and where they have none. The letters are chosen so that
 ;;; every ordinary upright font agrees, and each zone keeps clear of where fonts differ:
 ;;;
-;;;   .  and  '   have their ink on opposite sides of a height of 3/10 of the font size (a
-;;;               full stop ends below 2/10, an apostrophe starts above 4/10), so no picture
-;;;               that is the same for both passes, and none that fills or frames its box
+;;;   .  and  '   a full stop has all its ink below 3/10 of the font size and some below 2/10,
+;;;               an apostrophe all above 3/10 and some above 4/10, so no picture that is the
+;;;               same for both passes, and none that fills or frames its box
 ;;;   L           is empty at the top right: not the box around the glyph's ink, not mirrored
-;;;   O           has a hole between two sides: counters are not filled
+;;;   O           has ink where L must be empty, so no one shape stands for all letters, and a
+;;;               hole: counters are not filled
 ;;;   O O         has a gap where the space is, and the second O where it was measured
 ;;;   hello       ends in a letter lower than the ones before it, on each wrapped line
 ;;;
 ;;; A zone that must be empty is cut to the whole pixels inside it, one that must have ink
-;;; is grown to those that touch it, so antialiasing and hinting never decide.
+;;; is grown to those that touch it, so antialiasing and hinting never decide. Two such zones
+;;; never share an edge: ink in the one row of pixels on it would be in the first and not in
+;;; the second. The zone above the o starts right of its edge, where a filter for subpixels
+;;; may leave a trace of the l.
 
 (defun %pixel-rect (x y width height picture-width picture-height)
   "The whole pixels that cover the box, cut to the picture, or NIL when none are left."
@@ -272,18 +276,18 @@
 
 (defparameter *glyph-zones*
   '(("." (0 1) (3/10 :top) :none "nothing above the dot")
-    ("." (0 1) (:bottom 3/10) :some "the dot")
-    ("'" (0 1) (3/10 :top) :some "the mark")
+    ("." (0 1) (:bottom 1/5) :some "the dot")
+    ("'" (0 1) (2/5 :top) :some "the mark")
     ("'" (0 1) (:bottom 3/10) :none "nothing below the mark")
-    ("L" (0 1/2) (3/10 :top) :some "the stem")
+    ("L" (0 1/2) (2/5 :top) :some "the stem")
     ("L" (7/10 1) (3/10 :top) :none "nothing right of the stem")
-    ("L" (1/2 1) (:bottom 3/10) :some "the foot")
+    ("L" (1/2 1) (:bottom 1/5) :some "the foot")
     ("O" (0 2/5) (1/4 9/20) :some "the left side")
     ("O" (2/5 3/5) (3/10 2/5) :none "the hole")
-    ("O" (3/5 1) (1/4 9/20) :some "the right side")
+    ("O" (4/5 1) (2/5 3/5) :some "the right side")
     ("hell" (0 1) (3/5 :top) :some "the tall letters")
-    ("o" (0 1) (13/20 :top) :none "nothing above the o")
-    ("o" (0 1) (:bottom 13/20) :some "the o"))
+    ("o" (1/10 1) (13/20 :top) :none "nothing above the o")
+    ("o" (0 1) (:bottom 1/2) :some "the o"))
   "(text (from to) (low high) expect what): whether TEXT has ink in the zone from FROM to TO of
 its measured width, LOW to HIGH font sizes above the baseline, :BOTTOM and :TOP being the edges
 of its line.")
@@ -312,13 +316,15 @@ property list in the picture's coordinates."
                                   (down low) (format nil "~A: ~A" text what))))))
 
 (defun %text-lines (operation measurer)
-  "The lines of the text OPERATION, in the picture's coordinates."
+  "The lines of the text OPERATION that are not blank, in the picture's coordinates."
   (destructuring-bind (string x y style wrap-width) (rest operation)
     (with-text-layout (layout measurer string style wrap-width)
       (loop for line in (text-layout-lines layout)
-            collect (list :x (+ x (getf line :x)) :y (+ y (getf line :y))
-                          :width (getf line :width) :height (getf line :height)
-                          :baseline (+ y (getf line :baseline)))))))
+            when (find #\Space string :start (getf line :start) :end (getf line :end)
+                                      :test-not #'eql)
+              collect (list :x (+ x (getf line :x)) :y (+ y (getf line :y))
+                            :width (getf line :width) :height (getf line :height)
+                            :baseline (+ y (getf line :baseline)))))))
 
 (defun %line-probes (operation measurer)
   "Ink on every line of the text OPERATION."
@@ -342,18 +348,22 @@ half its font size around it."
         finally (return (values left top right bottom))))
 
 (defun %text-case (name operations probes measurer width height)
-  "The case of the text OPERATIONS: PROBES, and no ink outside their extent. The picture is WIDTH
-by HEIGHT, or larger when MEASURER's text needs it."
+  "The case of the text OPERATIONS: the ink PROBES, cut to the picture, and no ink outside the
+extent of the text. The picture is WIDTH by HEIGHT, or larger when MEASURER's text needs it."
   (multiple-value-bind (left top right bottom) (%text-extent operations measurer)
     (let ((width (max width right)) (height (max height bottom)))
       (apply #'%draw-case name width height operations
-             (append probes
-                     (loop for (x y w h) in (list (list 0 0 left height)
-                                                  (list right 0 (- width right) height)
-                                                  (list 0 0 width top)
-                                                  (list 0 bottom width (- height bottom)))
-                           for pixels = (%pixel-rect x y w h width height)
-                           when pixels collect (apply #'%ink :none pixels)))))))
+             (loop for probe in (append probes
+                                        (list (%ink :none 0 0 left height)
+                                              (%ink :none right 0 (- width right) height)
+                                              (%ink :none 0 0 width top)
+                                              (%ink :none 0 bottom width (- height bottom))))
+                   for (x y w h) = (getf probe :rect)
+                   for rect = (%pixel-rect x y w h width height)
+                   when rect
+                     collect (loop for (key value) on probe by #'cddr
+                                   collect key
+                                   collect (if (eq key :rect) rect value)))))))
 
 (defun %glyphs-case (measurer)
   "One word, then the letters of *GLYPH-ZONES* side by side, larger, so that their parts are
