@@ -1,6 +1,6 @@
 (defsystem "canvas-protocol"
-  :version "0.11.0"
-  :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
+  :version "0.12.0"
+  :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "html-protocol" "0.1.2")
@@ -20,7 +20,9 @@
                (:version "logic-protocol" "0.4.1")
                (:version "logic-backend-datalog" "0.4.1")
                ;; 0.10.0: a chord key above ASCII: properties, case, NFC (#42)
-               (:version "cl-stack-unicode" "0.1.0"))
+               (:version "cl-stack-unicode" "0.1.0")
+               ;; 0.12.0: calendar ticks of a time axis (#40)
+               (:version "datetime-protocol" "0.1.3"))
   :serial t
   :components ((:module "assets"
                 :components ((:static-file "htmx.min.js")
@@ -54,7 +56,16 @@
                              (:file "theme-default")
                              (:file "theme-css")
                              (:file "theme-json")
-                             (:file "svg"))))
+                             (:file "svg")
+                             ;; 0.12.0: draw lists (#40)
+                             (:file "draw-data")
+                             (:file "draw-text")
+                             (:file "draw-bounds")
+                             (:file "draw-render")
+                             (:file "draw-cases")
+                             (:file "draw-conformance")
+                             (:file "draw-ticks")
+                             (:file "draw-chart"))))
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
 (defsystem "canvas-protocol/tests"

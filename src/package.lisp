@@ -194,6 +194,116 @@
    #:theme-style-assumptions
    #:theme-document
    #:theme-json
-   #:parse-theme-json))
+   #:parse-theme-json
+   ;; Draw lists (0.12.0, #40): colours, paints, text styles, paths
+   #:make-draw-color
+   #:ensure-draw-color
+   #:make-fill-paint
+   #:make-stroke-paint
+   #:make-linear-gradient
+   #:make-radial-gradient
+   #:ensure-paint
+   #:make-text-style
+   #:validate-text-style
+   #:path-move
+   #:path-line
+   #:path-quad
+   #:path-cubic
+   #:path-arc
+   #:path-close
+   ;; ... operations and lists
+   #:draw-rect
+   #:draw-rounded-rect
+   #:draw-oval
+   #:draw-line
+   #:draw-path
+   #:draw-text
+   #:draw-image
+   #:draw-save
+   #:draw-restore
+   #:draw-translate
+   #:draw-scale
+   #:draw-rotate
+   #:draw-transform
+   #:draw-clip-rect
+   #:draw-clip-rounded-rect
+   #:draw-clip-path
+   #:draw-layer
+   #:draw-shadow
+   #:make-draw-list
+   #:validate-draw-list
+   #:invalid-draw-list
+   #:invalid-draw-list-index
+   #:invalid-draw-list-operation
+   #:invalid-draw-list-reason
+   #:draw-operation-bounds
+   #:draw-operation-placeholder
+   #:draw-operation-features
+   ;; ... text measurement
+   #:text-measurer
+   #:measurer-capabilities
+   #:measurer-supports-p
+   #:layout-text
+   #:text-layout
+   #:text-layout-string
+   #:text-layout-style
+   #:text-layout-wrap-width
+   #:text-layout-measurer
+   #:text-layout-width
+   #:text-layout-height
+   #:text-layout-baseline
+   #:text-layout-lines
+   #:text-index-box
+   #:text-index-at
+   #:text-word-range
+   #:release-text-layout
+   #:with-text-layout
+   #:text-measurement-unsupported
+   #:text-measurement-unsupported-capability
+   #:text-measurement-unsupported-measurer
+   #:fixed-measurer
+   #:make-fixed-measurer
+   #:fixed-measurer-advance
+   #:fixed-measurer-line-height
+   #:fixed-measurer-ascent
+   #:string-index-utf-16-offset
+   #:utf-16-offset-string-index
+   ;; ... renderers
+   #:draw-renderer
+   #:render-draw-list
+   #:renderer-measurer
+   #:renderer-unsupported-features
+   #:resolve-draw-list
+   #:render-unsupported
+   #:unsupported-draw-operation
+   #:unsupported-draw-operation-operation
+   #:unsupported-draw-operation-index
+   #:unsupported-draw-operation-renderer
+   #:unsupported-draw-operation-feature
+   #:skip-operation
+   #:recording-renderer
+   #:make-recording-renderer
+   #:recording-renderer-calls
+   #:recording-renderer-operations
+   #:reset-recording-renderer
+   ;; ... conformance
+   #:draw-conformance-cases
+   #:run-draw-conformance
+   #:judge-draw-probe
+   #:draw-probe-facts
+   #:draw-judge-program
+   #:measurer-conformance-samples
+   #:run-measurer-conformance
+   ;; ... charts and ticks
+   #:chart-draw-list
+   #:chart-draw-parts
+   #:nice-ticks
+   #:log-ticks
+   #:time-ticks
+   #:format-number
+   #:format-tick
+   #:format-log-tick
+   #:format-time-tick
+   #:format-time))
 
 (in-package #:canvas-protocol)
