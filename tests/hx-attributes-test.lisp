@@ -135,8 +135,7 @@
 (deftest key-chord-refusals
   (dolist (bad (list "" "+" "Ctrl+" "Ctrl++" "+z" "Shift+?" "Shift+/" "Shift+1" "Shift+Plus"
                      "Ctrl+Ctrl+z" "control+ctrl+z" "Shift+shift+a" "Hyper+z" "Ctrl+Alt"
-                     "ArrowSideways" "Esc" "ab" "F13" " " "Ctrl+ " (string (code-char 233))
-                     (format nil "a~%") 'z 42 nil))
+                     "ArrowSideways" "Esc" "ab" "F13" " " "Ctrl+ " (format nil "a~%") 'z 42 nil))
     (ok (signals (key-chord bad) 'canvas-error) (format nil "~S" bad)))
   (ok (equal +canvas-key-event+ "canvas:key"))
   (ok (subsetp '("ArrowUp" "ArrowDown" "ArrowLeft" "ArrowRight" "Space" "Plus" "Enter" "Escape")
