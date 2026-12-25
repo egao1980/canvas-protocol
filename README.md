@@ -24,6 +24,7 @@ Live HTML canvases for [cl-stack](https://github.com/egao1980/cl-stack) (H4h). A
 | Field states (0.9.0) | every input but `file-input` takes `:read-only` (`readonly`, or `aria-readonly` where HTML has none); every input takes `:description` (a `<small>` named by `aria-describedby`) and, as `:error`, `(field-error "age" "You must be 18 or older")`, a coercion error with the application's own message (#16). `(checkbox … :checked :mixed)` renders `aria-checked="mixed"` |
 | Small helpers (0.9.0) | `(key-chord-p string)`: the canonical chord or NIL, never an error; the keys `+` and space are spelled `"Plus"` and `"Space"` (`"Ctrl+Plus"`), and a literal `"+"` or `" "` is not a chord. `(parse-sort-string "-name")` → `"name"`, T (#36). `(cell-text row column)`: the text `table` shows in that cell (#21) |
 | Unicode chords (0.10.0) | one character above ASCII may be the key of a chord: `(key-chord "ctrl+É")` → `"Ctrl+é"`, `"Ctrl+ж"`, `"Alt+ç"`, `"£"`. A letter, number, punctuation mark or symbol with any combining marks, printed in NFC and lower case, as `canvas-keys.js` reports the key press. Spaces, controls, private use and a second character are refused; Shift goes only with a letter that has two cases. It is the logical key, so the chord exists only on a layout that has the character (a chord by position: #45). New dependency: `cl-stack-unicode` (#42) |
+| Theme as data (0.11.0) | `*default-theme*` is the look of `canvas.css` as typed values, for a backend that draws its own widgets. `theme-value` / `theme-css-value` read a token (`:scheme :light` or `:dark`), `component-style` says which tokens a component takes in given states (decided by the Datalog program `theme-style-program`, which `logic-protocol:explain` can explain), `derive-theme` makes a theme of your own, served by binding `*canvas-theme*` to it, `theme-json` / `parse-theme-json` carry one to another process. The token rules of `canvas.css` are `(theme-token-css)`; the look is that of 0.10.0. The 54 tokens: `--bg` `--surface` `--raised` `--hover` `--fg` `--muted` `--line` `--line-strong` `--stripe` `--accent` `--accent-fg` `--accent-soft` `--ok` `--warn` `--error` `--info` `--shade` `--shadow` `--radius` `--radius-s` `--control` `--gap` `--font` `--font-mono` `--text` `--text-s` `--text-xs` `--leading` `--h1` `--h2` `--h3` `--h4` `--weight` `--weight-medium` `--weight-bold` `--tracking` `--tracking-header` `--tracking-caption` `--pad-button` `--pad-field` `--pad-cell` `--pad-card` `--radius-xs` `--radius-l` `--focus-width` `--focus-offset` `--focus-ring` `--disabled-opacity` `--primary-hover` `--transition` `--check` `--badge` `--gap-s` `--gap-l` (#49) |
 
 0.2.0 (HX2: issues #6 and #7): the exact rules are in each `src/*.lisp` header, and the Rove suite under `tests/` checks them.
 
@@ -43,6 +44,26 @@ Servers live elsewhere: [rpc-backend-htmx](https://github.com/egao1980/rpc-backe
                  :id "counter" :title "Counter")))
 
 (canvas:freeze 'counter :args '(:n "41"))   ; => "<!DOCTYPE html>..."
+```
+
+The theme as data (0.11.0):
+
+```lisp
+(canvas:theme-value canvas:*default-theme* :radius)               ; => 8 (CSS pixels)
+(canvas:theme-css-value canvas:*default-theme* :bg :scheme :dark) ; => "#111114"
+(getf (canvas:component-style canvas:*default-theme* :button :states '(:hover)) :background)
+                                                                  ; => :HOVER, a token name
+(let ((canvas:*canvas-theme*
+        (canvas:derive-theme canvas:*default-theme*
+                             :name :mine
+                             :tokens (list (canvas:make-theme-token
+                                            :accent :color
+                                            (canvas:parse-theme-color "#b3261e")
+                                            (canvas:parse-theme-color "#f2b8b5"))))))
+  (canvas:freeze 'counter :args '(:n "41")))                      ; the page in that theme
+
+(let ((theme (canvas:parse-theme-json (canvas:theme-json canvas:*default-theme*))))
+  (canvas:theme-color-hex (canvas:theme-value theme :accent)))    ; => "#3d63dd"
 ```
 
 Design: [cl-stack/docs/capabilities/canvas.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/canvas.md).
