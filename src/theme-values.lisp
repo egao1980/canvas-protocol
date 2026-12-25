@@ -20,34 +20,43 @@ it has no finite one: the denominator must be 2^a 5^b, and the answer is max(a, 
       (let ((digits (max (power 2) (power 5))))
         (and (= rest 1) digits)))))
 
-(defun %float-text (float)
-  "FLOAT's shortest decimal, without an exponent or a trailing \".0\"."
-  (let ((text (with-standard-io-syntax
-                (let ((*read-default-float-format*
-                        (if (typep float 'double-float) 'double-float 'single-float)))
-                  (format nil "~F" float)))))
-    (if (find #\. text)
-        (string-right-trim "." (string-right-trim "0" text))
-        text)))
+(defun %decimal-value (number)
+  "The rational whose decimal stands for NUMBER in CSS and JSON. A float becomes a
+rational (RATIONALIZE). A decimal that ends within 20 places is kept exactly; any
+other is rounded to 6 places."
+  (let* ((exact (rationalize number))
+         (digits (%decimal-digits exact)))
+    (if (and digits (<= digits 20))
+        exact
+        (/ (round (* exact 1000000)) 1000000))))
 
 (defun %decimal-text (number)
-  "NUMBER as CSS writes it: a rational exactly (9/20 -> \"0.45\"; through a double
-when its decimal does not end), a float as its shortest decimal."
-  (cond ((zerop number) "0")
-        ((floatp number) (%float-text number))
-        (t
-         (let ((digits (%decimal-digits number)))
-           (cond ((null digits) (%float-text (float number 1d0)))
-                 (t
-                  (multiple-value-bind (whole fraction)
-                      (floor (* (abs number) (expt 10 digits)) (expt 10 digits))
-                    (with-standard-io-syntax
-                      (format nil "~:[~;-~]~D~@[.~A~]" (minusp number) whole
-                              (and (plusp digits)
-                                   (format nil "~V,'0D" digits fraction)))))))))))
+  "NUMBER as CSS writes it: the decimal of %DECIMAL-VALUE (9/20 -> \"0.45\", 1/3 ->
+\"0.333333\"), with integer arithmetic only."
+  (let* ((value (%decimal-value number))
+         (digits (%decimal-digits value)))
+    (multiple-value-bind (whole fraction)
+        (floor (* (abs value) (expt 10 digits)) (expt 10 digits))
+      (with-standard-io-syntax
+          (format nil "~:[~;-~]~D~@[.~A~]" (minusp value) whole
+                  (and (plusp digits)
+                       (format nil "~V,'0D" digits fraction)))))))
 
 (defun %pixel-text (number)
-  (if (zerop number) "0" (concatenate 'string (%decimal-text number) "px")))
+  (let ((text (%decimal-text number)))
+    (if (string= text "0") text (concatenate 'string text "px"))))
+
+(defun %theme-real-p (object)
+  "True for a real that a theme can hold: finite, and not above 1e12 in magnitude."
+  (and (realp object)
+       (let ((magnitude (abs object))
+             (limit (if (floatp object) (float 1000000000000 object) 1000000000000)))
+         ;; A NaN is neither below the limit nor equal to it; comparing one may trap.
+         ;; Not <=, which some compilers turn into (not (> ...)).
+         (handler-case (or (< magnitude limit) (= magnitude limit))
+           (arithmetic-error () nil)))))
+
+(deftype %theme-real () '(satisfies %theme-real-p))
 
 ;;; Colours
 
@@ -63,6 +72,8 @@ when its decimal does not end), a float as its shortest decimal."
   (check-type red (integer 0 255))
   (check-type green (integer 0 255))
   (check-type blue (integer 0 255))
+  ;; Finite first: a NaN can pass for a member of an interval type.
+  (check-type alpha %theme-real)
   (check-type alpha (real 0 1))
   (make-instance 'theme-color :red red :green green :blue blue :alpha alpha))
 
@@ -102,10 +113,11 @@ CANVAS-THEME-ERROR."
   (:documentation "One layer of a :SHADOW value (MAKE-THEME-SHADOW). Immutable."))
 
 (defun make-theme-shadow (x y blur color)
-  "A THEME-SHADOW layer: X and Y reals, BLUR a real not below 0 (CSS pixels), COLOR a
-THEME-COLOR; else TYPE-ERROR."
-  (check-type x real)
-  (check-type y real)
+  "A THEME-SHADOW layer: X and Y reals, BLUR a real not below 0 (CSS pixels, finite and
+at most 1e12 in magnitude), COLOR a THEME-COLOR; else TYPE-ERROR."
+  (check-type x %theme-real)
+  (check-type y %theme-real)
+  (check-type blur %theme-real)
   (check-type blur (real 0))
   (check-type color theme-color)
   (make-instance 'theme-shadow :x x :y y :blur blur :color color))
@@ -129,7 +141,7 @@ THEME-COLOR; else TYPE-ERROR."
              finally (return (null tail)))))
 
 (defun %insets-p (object)
-  (and (%list-of-p object #'realp) (= 4 (length object))))
+  (and (%list-of-p object #'%theme-real-p) (= 4 (length object))))
 
 (defun %font-family-p (object)
   (%list-of-p object (lambda (name) (and (stringp name) (plusp (length name))))))
@@ -138,9 +150,10 @@ THEME-COLOR; else TYPE-ERROR."
   (%list-of-p object (lambda (layer) (typep layer 'theme-shadow))))
 
 (defparameter *theme-kind-types*
-  '((:color . theme-color) (:length . real) (:number . real) (:weight . (integer 1 1000))
-    (:duration . real) (:em . real) (:insets . (satisfies %insets-p))
-    (:font-family . (satisfies %font-family-p)) (:shadow . (satisfies %shadow-layers-p)))
+  '((:color . theme-color) (:length . %theme-real) (:number . %theme-real)
+    (:weight . (integer 1 1000)) (:duration . %theme-real) (:em . %theme-real)
+    (:insets . (satisfies %insets-p)) (:font-family . (satisfies %font-family-p))
+    (:shadow . (satisfies %shadow-layers-p)))
   "kind -> the type of its value.")
 
 (deftype %theme-kind ()
@@ -174,10 +187,19 @@ THEME-COLOR; else TYPE-ERROR."
   "True for an ASCII letter, digit or hyphen."
   (or (char<= #\a char #\z) (char<= #\A char #\Z) (char<= #\0 char #\9) (char= char #\-)))
 
+(defun %css-identifier-p (name)
+  "True when NAME may stand unquoted: letters, digits and hyphens that start with a
+letter, or with one hyphen and a letter."
+  (let ((start (if (char= (char name 0) #\-) 1 0)))
+    (and (< start (length name))
+         (not (find (char name start) "-0123456789"))
+         (every #'%name-char-p name))))
+
 (defun %family-text (name)
-  "NAME as CSS writes a font family. A quote, a backslash, a control character and
-\"<\" (the sheet may stand in a <style> element) are written as hex escapes."
-  (if (every #'%name-char-p name)
+  "NAME as CSS writes a font family: quoted unless it is a plain identifier. A quote, a
+backslash, a control character and \"<\" (the sheet may stand in a <style> element) are
+written as hex escapes."
+  (if (%css-identifier-p name)
       name
       (with-output-to-string (out)
         (write-char #\" out)
@@ -200,30 +222,59 @@ THEME-COLOR; else TYPE-ERROR."
   ((name :initarg :name :reader theme-token-name :documentation "A keyword.")
    (kind :initarg :kind :reader theme-token-kind
          :documentation ":COLOR :LENGTH :NUMBER :WEIGHT :DURATION :EM :INSETS :FONT-FAMILY or :SHADOW.")
-   (light :initarg :light :reader theme-token-light :documentation "The value in the light scheme.")
-   (dark :initarg :dark :reader theme-token-dark :documentation "The value in the dark scheme."))
-  (:documentation "A named, typed value of a theme in two schemes (MAKE-THEME-TOKEN). Immutable."))
+   ;; Read without a copy here; THEME-TOKEN-LIGHT and -DARK copy.
+   (light :initarg :light :reader %token-light :documentation "The value in the light scheme.")
+   (dark :initarg :dark :reader %token-dark :documentation "The value in the dark scheme."))
+  (:documentation "A named, typed value of a theme in two schemes (MAKE-THEME-TOKEN). Immutable:
+the constructor and the readers copy a value that is a list."))
+
+(defun %copy-value (value)
+  "VALUE of a token; a list is fresh, and so are the strings in it."
+  (if (listp value)
+      (mapcar (lambda (item) (if (stringp item) (copy-seq item) item)) value)
+      value))
+
+(defun theme-token-light (token)
+  "TOKEN's value in the light scheme; a list is a fresh one."
+  (%copy-value (%token-light token)))
+
+(defun theme-token-dark (token)
+  "TOKEN's value in the dark scheme; a list is a fresh one."
+  (%copy-value (%token-dark token)))
+
+(defun %token-name-p (object)
+  "True for a keyword of A-Z, digits and hyphens that starts with a letter."
+  (and (keywordp object)
+       (let ((name (symbol-name object)))
+         (and (plusp (length name))
+              (char<= #\A (char name 0) #\Z)
+              (every (lambda (char) (and (%name-char-p char) (not (char<= #\a char #\z)))) name)))))
+
+(deftype %token-name () '(satisfies %token-name-p))
 
 (defun make-theme-token (name kind light &optional (dark light))
-  "A THEME-TOKEN. NAME is a keyword; KIND fixes the shape of LIGHT and DARK:
-:COLOR a THEME-COLOR; :LENGTH a real, CSS pixels; :NUMBER a real; :WEIGHT an integer
-1-1000; :DURATION a real, seconds; :EM a real; :INSETS a list of four reals (top right
-bottom left, CSS pixels); :FONT-FAMILY a list of family names; :SHADOW a list of
-THEME-SHADOW. Anything else is a TYPE-ERROR."
-  (check-type name keyword)
+  "A THEME-TOKEN. NAME is a keyword of A-Z, digits and hyphens that starts with a letter;
+KIND fixes the shape of LIGHT and DARK: :COLOR a THEME-COLOR; :LENGTH a real, CSS
+pixels; :NUMBER a real; :WEIGHT an integer 1-1000; :DURATION a real, seconds; :EM a
+real; :INSETS a list of four reals (top right bottom left, CSS pixels); :FONT-FAMILY a
+list of family names; :SHADOW a list of THEME-SHADOW. A real is finite and at most 1e12
+in magnitude. Anything else is a TYPE-ERROR. A list is copied."
+  (check-type name %token-name)
   (check-type kind %theme-kind)
   (dolist (value (list light dark))
     (unless (%kind-value-p kind value)
       (error 'type-error :datum value :expected-type (cdr (assoc kind *theme-kind-types*)))))
-  (make-instance 'theme-token :name name :kind kind :light light :dark dark))
+  (make-instance 'theme-token :name name :kind kind
+                              :light (%copy-value light) :dark (%copy-value dark)))
 
 (defun theme-token-css-name (token)
   "TOKEN's custom property: \"--\" and its name in lower case."
   (concatenate 'string "--" (string-downcase (theme-token-name token))))
 
 (defun %token-value (token scheme)
+  "TOKEN's own value in SCHEME, not a copy."
   (check-type scheme (member :light :dark))
-  (if (eq scheme :dark) (theme-token-dark token) (theme-token-light token)))
+  (if (eq scheme :dark) (%token-dark token) (%token-light token)))
 
 (defun %token-css-value (token scheme)
   (%kind-css (theme-token-kind token) (%token-value token scheme)))

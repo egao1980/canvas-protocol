@@ -23,9 +23,11 @@
     text))
 
 (defun %number-document (number)
-  "An integer as it is, another real as a double, whose shortest decimal is written."
-  (let ((exact (rationalize number)))
-    (if (integerp exact) exact (float exact 1d0))))
+  "%DECIMAL-VALUE of NUMBER: an integer as it is, else the nearest double. json-protocol
+has no public way to write a decimal text of our own; its shortest text of the double is
+the CSS decimal up to about 15 digits (with an exponent when it is large or small)."
+  (let ((value (%decimal-value number)))
+    (if (integerp value) value (float value 1d0))))
 
 (defun %color-document (color)
   (list (cons "hex" (theme-color-hex color))
@@ -38,19 +40,19 @@
         (cons "color" (%color-document (theme-shadow-color layer)))))
 
 (defgeneric %kind-document (kind value)
-  (:documentation "VALUE of KIND as a tree for json-protocol.")
+  (:documentation "VALUE of KIND as a tree for json-protocol, sharing nothing with VALUE.")
   (:method (kind value) (declare (ignore kind)) (%number-document value))
   (:method ((kind (eql :color)) value) (%color-document value))
   (:method ((kind (eql :insets)) value) (map 'vector #'%number-document value))
-  (:method ((kind (eql :font-family)) value) (coerce value 'vector))
+  (:method ((kind (eql :font-family)) value) (map 'vector #'copy-seq value))
   (:method ((kind (eql :shadow)) value) (map 'vector #'%shadow-document value)))
 
 (defun %token-document (token)
   (let ((kind (theme-token-kind token)))
     (list (cons "name" (%name-document (theme-token-name token)))
           (cons "kind" (%name-document kind))
-          (cons "light" (%kind-document kind (theme-token-light token)))
-          (cons "dark" (%kind-document kind (theme-token-dark token))))))
+          (cons "light" (%kind-document kind (%token-value token :light)))
+          (cons "dark" (%kind-document kind (%token-value token :dark))))))
 
 (defun %names-document (names)
   (map 'vector #'%name-document names))
@@ -61,10 +63,10 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
   (list (cons "format" +theme-format+)
         (cons "version" +theme-format-version+)
         (cons "name" (%name-document (theme-name theme)))
-        (cons "tokens" (map 'vector #'%token-document (theme-tokens theme)))
-        (cons "states" (%names-document (theme-states theme)))
-        (cons "masks" (map 'vector #'%names-document (theme-masks theme)))
-        (cons "styles" (map 'vector #'%names-document (theme-styles theme)))))
+        (cons "tokens" (map 'vector #'%token-document (%theme-tokens theme)))
+        (cons "states" (%names-document (%theme-states theme)))
+        (cons "masks" (map 'vector #'%names-document (%theme-masks theme)))
+        (cons "styles" (map 'vector #'%names-document (%theme-styles theme)))))
 
 (defun theme-json (theme)
   "THEME-DOCUMENT as compact JSON text; the same theme always gives the same text."
@@ -86,7 +88,13 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
     (%theme-error "~A must be a JSON array" what))
   (coerce array 'list))
 
+(defparameter +theme-name-limit+ 64
+  "The most characters a name in a document may have: names become keywords, for good.")
+
 (defun %read-name (text)
+  "The keyword for TEXT, which is checked before it is interned."
+  (when (and (stringp text) (> (length text) +theme-name-limit+))
+    (%theme-error "a name of ~D characters, more than ~D" (length text) +theme-name-limit+))
   (unless (%theme-name-text-p text)
     (%theme-error "not a name of lower-case letters, digits and hyphens: ~S" text))
   (intern (string-upcase text) :keyword))
@@ -94,9 +102,24 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
 (defun %read-names (array what)
   (mapcar #'%read-name (%items array what)))
 
+(defun %exact-number (number)
+  "The rational that the decoded JSON NUMBER stands for: RATIONALIZE's when its decimal
+ends within 20 places, else the shortest decimal that reads as the same float (1d-20 ->
+1/10^20), so that writing it again gives the same text."
+  (let ((exact (rationalize number)))
+    (if (= exact (%decimal-value exact))
+        exact
+        (or (loop for places from 1 to 20
+                  for scale = (expt 10 places)
+                  for candidate = (/ (round (* (rational number) scale)) scale)
+                  when (= (float candidate number) number)
+                    return candidate)
+            exact))))
+
 (defun %read-number (number &optional (type 'real))
-  "The decoded JSON NUMBER, exact; CANVAS-THEME-ERROR unless it is one of TYPE."
-  (let ((exact (and (realp number) (rationalize number))))
+  "The decoded JSON NUMBER, exact; CANVAS-THEME-ERROR unless a theme can hold it and it
+is one of TYPE."
+  (let ((exact (and (%theme-real-p number) (%exact-number number))))
     (unless (and exact (typep exact type))
       (%theme-error "not a number of the right range: ~S" number))
     exact))
@@ -123,6 +146,7 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
          (kind-name (%member object "kind"))
          (kind (car (find kind-name *theme-kind-types*
                           :test #'equal :key (lambda (row) (string-downcase (car row)))))))
+    (unless (%token-name-p name) (%theme-error "the name of a token starts with a letter: ~S" name))
     (unless kind (%theme-error "token ~S has an unknown kind: ~S" name kind-name))
     (flet ((value (scheme)
              (let ((value (%read-kind-value kind (%member object scheme))))

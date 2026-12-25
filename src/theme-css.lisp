@@ -15,11 +15,11 @@
 every light value in order, and under prefers-color-scheme: dark the values that differ."
   (stack-css:css-theme-stylesheet
    (stack-css:make-css-theme
-    :light (%token-properties (theme-tokens theme) :light)
+    :light (%token-properties (%theme-tokens theme) :light)
     :dark (%token-properties (remove-if (lambda (token)
                                           (string= (%token-css-value token :light)
                                                    (%token-css-value token :dark)))
-                                        (theme-tokens theme))
+                                        (%theme-tokens theme))
                              :dark))))
 
 (defun theme-token-css (&optional (theme *default-theme*))
