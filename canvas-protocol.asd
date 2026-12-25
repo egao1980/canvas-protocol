@@ -21,6 +21,9 @@
                (:version "logic-backend-datalog" "0.4.1")
                ;; 0.10.0: a chord key above ASCII: properties, case, NFC (#42)
                (:version "cl-stack-unicode" "0.1.0")
+               ;; 0.12.0: break positions are Lisp string indices over the whole string
+               ;; (unicode-protocol#17); the fixed measurer's clusters need it (#40)
+               (:version "unicode-protocol" "0.2.2")
                ;; 0.12.0: calendar ticks of a time axis (#40)
                (:version "datetime-protocol" "0.1.3"))
   :serial t
