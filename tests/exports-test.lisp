@@ -6,7 +6,9 @@
 
 (defparameter +restart-names+
   '(canvas-protocol:use-default canvas-protocol:strip-violations
-    canvas-protocol:use-placeholder)
+    canvas-protocol:use-placeholder
+    ;; 0.12.0; unqualified so that this file reads before the name is exported
+    skip-operation)
   "Exported restart names (established by RESTART-CASE, not functions).")
 
 (defun exported-symbols ()

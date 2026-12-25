@@ -65,10 +65,16 @@
               (t (return nil)))))
 
 (defun %proper-list-p (object)
-  "OBJECT is a proper (NIL-terminated) list."
-  (loop (cond ((null object) (return t))
-              ((consp object) (setf object (cdr object)))
-              (t (return nil)))))
+  "OBJECT is a proper list: NIL-terminated and not circular."
+  (let ((slow object))
+    (loop
+      (loop repeat 2
+            do (cond ((null object) (return-from %proper-list-p t))
+                     ((atom object) (return-from %proper-list-p nil)))
+               (setf object (cdr object)))
+      (setf slow (cdr slow))
+      ;; two steps to one: only a circle brings them together before the end
+      (when (and object (eq object slow)) (return nil)))))
 
 (defun %control-char-p (char)
   "CHAR is a Unicode control character (general category Cc: codes 0-31, 127-159)."

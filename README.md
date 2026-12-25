@@ -25,6 +25,7 @@ Live HTML canvases for [cl-stack](https://github.com/egao1980/cl-stack) (H4h). A
 | Small helpers (0.9.0) | `(key-chord-p string)`: the canonical chord or NIL, never an error; the keys `+` and space are spelled `"Plus"` and `"Space"` (`"Ctrl+Plus"`), and a literal `"+"` or `" "` is not a chord. `(parse-sort-string "-name")` → `"name"`, T (#36). `(cell-text row column)`: the text `table` shows in that cell (#21) |
 | Unicode chords (0.10.0) | one character above ASCII may be the key of a chord: `(key-chord "ctrl+É")` → `"Ctrl+é"`, `"Ctrl+ж"`, `"Alt+ç"`, `"£"`. A letter, number, punctuation mark or symbol with any combining marks, printed in NFC and lower case, as `canvas-keys.js` reports the key press. Spaces, controls, private use and a second character are refused; Shift goes only with a letter that has two cases. It is the logical key, so the chord exists only on a layout that has the character (a chord by position: #45). New dependency: `cl-stack-unicode` (#42) |
 | Theme as data (0.11.0) | `*default-theme*` is the look of `canvas.css` as typed values, for a backend that draws its own widgets. `theme-value` / `theme-css-value` read a token (`:scheme :light` or `:dark`), `component-style` says which tokens a component takes in given states (decided by the Datalog program `theme-style-program`, which `logic-protocol:explain` can explain), `derive-theme` makes a theme of your own, served by binding `*canvas-theme*` to it, `theme-json` / `parse-theme-json` carry one to another process. The token rules of `canvas.css` are `(theme-token-css)`; the look is that of 0.10.0. The 54 tokens: `--bg` `--surface` `--raised` `--hover` `--fg` `--muted` `--line` `--line-strong` `--stripe` `--accent` `--accent-fg` `--accent-soft` `--ok` `--warn` `--error` `--info` `--shade` `--shadow` `--radius` `--radius-s` `--control` `--gap` `--font` `--font-mono` `--text` `--text-s` `--text-xs` `--leading` `--h1` `--h2` `--h3` `--h4` `--weight` `--weight-medium` `--weight-bold` `--tracking` `--tracking-header` `--tracking-caption` `--pad-button` `--pad-field` `--pad-cell` `--pad-card` `--radius-xs` `--radius-l` `--focus-width` `--focus-offset` `--focus-ring` `--disabled-opacity` `--primary-hover` `--transition` `--check` `--badge` `--gap-s` `--gap-l` (#49) |
+| Draw lists (0.12.0) | a picture as plain lists, compared with `equal`, for a backend that draws pixels instead of HTML. `draw-rect` … `draw-shadow` build operations, `make-draw-list` a validated list (`invalid-draw-list` names the operation). A `text-measurer` lays text out (`layout-text`, `text-index-box`, `text-index-at`, `text-word-range`; all indices are Lisp string indices); `make-fixed-measurer` needs no font and is exact. A `draw-renderer` has a method on `render-draw-list`; what it cannot draw signals `unsupported-draw-operation` (restarts `skip-operation`, `use-placeholder`). `run-draw-conformance` judges a renderer's pixels on 41 pictures and `run-measurer-conformance` a measurer. `chart-draw-list` draws a chart; `nice-ticks` `log-ticks` `time-ticks` and `format-tick` … are its ticks and labels. New dependency: `datetime-protocol` (#40) |
 
 0.2.0 (HX2: issues #6 and #7): the exact rules are in each `src/*.lisp` header, and the Rove suite under `tests/` checks them.
 
@@ -64,6 +65,33 @@ The theme as data (0.11.0):
 
 (let ((theme (canvas:parse-theme-json (canvas:theme-json canvas:*default-theme*))))
   (canvas:theme-color-hex (canvas:theme-value theme :accent)))    ; => "#3d63dd"
+```
+
+Draw lists (0.12.0):
+
+```lisp
+(let* ((measurer (canvas:make-fixed-measurer))
+       (style (canvas:make-text-style :size 16 :weight 700))
+       (renderer (canvas:make-recording-renderer :measurer measurer)))
+  (canvas:with-text-layout (label measurer "Total" style)
+    (canvas:text-index-at label 21 0)                             ; => 2, T: after the "t"
+    (canvas:render-draw-list
+     renderer
+     (canvas:make-draw-list
+      (canvas:draw-rounded-rect 0 0 (+ 16 (canvas:text-layout-width label)) 32 6
+                                (canvas:make-draw-color 0 114 178))
+      (canvas:draw-text "Total" 8 4 style))
+     :screen))
+  (first (canvas:recording-renderer-operations renderer)))
+;; => (:ROUNDED-RECT 0 0 56 32 (6 6 6 6) (:FILL (:RGBA 0 114 178 1) :BLUR 0))
+
+;; A renderer's own test: draw each case, answer a function from a pixel to its colour.
+(canvas:run-draw-conformance
+ (lambda (draw-list width height)
+   (declare (ignore draw-list width height))
+   (lambda (x y)
+     (declare (ignore x y))
+     (values 255 255 255 255))))                                  ; => 80 failed probes; NIL is a pass
 ```
 
 Design: [cl-stack/docs/capabilities/canvas.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/canvas.md).

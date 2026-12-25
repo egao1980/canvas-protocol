@@ -1,6 +1,6 @@
 (defsystem "canvas-protocol"
-  :version "0.11.0"
-  :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
+  :version "0.12.0"
+  :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "html-protocol" "0.1.2")
@@ -17,10 +17,14 @@
                ;; 0.5.0: the SVG allowlist and accept matching are policies (#10)
                (:version "policy-protocol" "0.4.1")
                ;; 0.11.0: from 0.4.1 :assume through NOT is right under threads (#49)
-               (:version "logic-protocol" "0.4.1")
-               (:version "logic-backend-datalog" "0.4.1")
+               (:version "logic-protocol" "0.9.0")
+               (:version "logic-backend-datalog" "0.8.1")
                ;; 0.10.0: a chord key above ASCII: properties, case, NFC (#42)
-               (:version "cl-stack-unicode" "0.1.0"))
+               (:version "cl-stack-unicode" "0.1.1")
+               ;; 0.12.0: break positions are Lisp string indices over the whole string
+               ;; (unicode-protocol#17); the fixed measurer's clusters need it (#40)
+               ;; 0.12.0: calendar ticks of a time axis (#40)
+               (:version "datetime-protocol" "0.1.3"))
   :serial t
   :components ((:module "assets"
                 :components ((:static-file "htmx.min.js")
@@ -54,7 +58,16 @@
                              (:file "theme-default")
                              (:file "theme-css")
                              (:file "theme-json")
-                             (:file "svg"))))
+                             (:file "svg")
+                             ;; 0.12.0: draw lists (#40)
+                             (:file "draw-data")
+                             (:file "draw-text")
+                             (:file "draw-bounds")
+                             (:file "draw-render")
+                             (:file "draw-cases")
+                             (:file "draw-conformance")
+                             (:file "draw-ticks")
+                             (:file "draw-chart"))))
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
 (defsystem "canvas-protocol/tests"
@@ -97,7 +110,17 @@
                (:file "un-gallery-test")
                ;; 0.11.0 (canvas-protocol#49)
                (:file "theme-data-test")
-               (:file "theme-review-test"))
+               (:file "theme-review-test")
+               ;; 0.12.0 (canvas-protocol#40)
+               (:file "draw-list-test")
+               (:file "draw-text-test")
+               (:file "draw-render-test")
+               (:file "draw-oracle")
+               (:file "draw-conformance-test")
+               (:file "draw-ticks-test")
+               (:file "draw-scale-test")
+               (:file "draw-chart-test")
+               (:file "draw-review-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
