@@ -12,9 +12,12 @@
  * sent as the request parameter "key".
  *
  * Chord: [Ctrl+][Alt+][Shift+][Meta+]KEY, KEY = KeyboardEvent.key, with " "
- * named Space and "+" named Plus, and a single letter in lower case. Shift is
- * left out when KEY is a single character other than a letter or a space,
- * because that character already says it ("?", "!", "Plus").
+ * named Space and "+" named Plus, and a single letter in lower case. A single
+ * character is a base character with any combining marks, above ASCII too, in
+ * NFC; a letter is one whose lower and upper case differ (KEY-CHORD in
+ * src/htmx.lisp folds the same way). Shift is left out when KEY is a single
+ * character other than a letter or a space, because that character already
+ * says it ("?", "!", "Plus").
  * Modifier keys alone, dead keys, IME composition and events another handler
  * has already cancelled produce nothing.
  *
@@ -31,19 +34,24 @@
     "CapsLock": true, "Dead": true, "Unidentified": true, "Process": true
   };
 
+  // One character: a base and its combining marks. A named key has several bases.
+  var ONE_CHARACTER = /^\P{M}\p{M}*$/u;
+
   function chord(e) {
     var k = e.key;
     if (typeof k !== "string" || k.length === 0 || IGNORED[k] === true) {
       return null;
     }
-    var letter = k.length === 1 && k.toLowerCase() !== k.toUpperCase();
-    var shiftImplied = k.length === 1 && !letter && k !== " ";
+    k = k.normalize("NFC");
+    var single = ONE_CHARACTER.test(k);
+    var letter = single && k.toLowerCase() !== k.toUpperCase();
+    var shiftImplied = single && !letter && k !== " ";
     if (k === " ") {
       k = "Space";
     } else if (k === "+") {
       k = "Plus";
     } else if (letter) {
-      k = k.toLowerCase();
+      k = k.toLowerCase().normalize("NFC");
     }
     return (e.ctrlKey ? "Ctrl+" : "") +
       (e.altKey ? "Alt+" : "") +

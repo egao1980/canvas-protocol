@@ -82,13 +82,13 @@
 ;;; - Key: a name in +CANVAS-KEY-NAMES+, matched case-insensitively and
 ;;;   printed as listed ("arrowup" -> "ArrowUp", "space" -> "Space"); or one
 ;;;   ASCII graphic character other than "+" (code 33..126), a letter printed
-;;;   in lower case ("Ctrl+Z" -> "Ctrl+z"). The "+" key is "Plus", the space
-;;;   bar "Space".
+;;;   in lower case ("Ctrl+Z" -> "Ctrl+z"); or one character above ASCII (0.10.0,
+;;;   below). The "+" key is "Plus", the space bar "Space".
 ;;; - Shift with a one-character key that is not a letter -> CANVAS-ERROR: the
 ;;;   browser reports the shifted character itself ("?", not Shift+/), so the
 ;;;   chord could never match. Shift with "Plus" -> CANVAS-ERROR likewise.
 ;;; - A repeated modifier, an empty token ("Ctrl++", "", "Ctrl+"), a key that
-;;;   is neither, a non-string -> CANVAS-ERROR.
+;;;   is none of these, a non-string -> CANVAS-ERROR.
 ;;;
 ;;; HTMX-RESPONSE-HEADERS -> alist ("HX-..." . string) sorted by header name
 ;;; (string<). Keys -> headers: :location HX-Location, :push-url HX-Push-Url,
@@ -264,38 +264,61 @@
 (defparameter +key-modifier-order+ '("Ctrl" "Alt" "Shift" "Meta")
   "The order KEY-CHORD prints modifiers in.")
 
+(defun %one-character-p (string)
+  "STRING is one base character (a letter, number, punctuation mark or symbol) and
+any combining marks: what KeyboardEvent.key holds for a key that types."
+  (flet ((category-in-p (char initials)
+           (find (char (symbol-name (stack-unicode:general-category (char-code char))) 0)
+                 initials)))
+    (and (plusp (length string))
+         (category-in-p (char string 0) "LNPS")
+         (every (lambda (char) (category-in-p char "M")) (subseq string 1)))))
+
+(defun %unicode-chord-key (token)
+  "TOKEN, with a character above ASCII, as a chord key: (values KEY SHIFT-P) as
+%CHORD-KEY, or NIL. canvas-keys.js folds the pressed key in the same steps."
+  (unless (some (lambda (char) (<= #xD800 (char-code char) #xDFFF)) token)
+    (let* ((composed (stack-unicode:normalize token :form :nfc))
+           (lower (stack-unicode:downcase composed))
+           (key (stack-unicode:normalize lower :form :nfc)))
+      (when (%one-character-p key)
+        (values key (string/= lower (stack-unicode:upcase composed)))))))
+
 (defun %chord-key (token)
-  "TOKEN as a chord key: a +CANVAS-KEY-NAMES+ name as listed, or one ASCII
-graphic character other than \"+\" (letters lowercased); else NIL."
-  (or (find token +canvas-key-names+ :test #'string-equal)
-      (and (= (length token) 1)
-           (<= 33 (char-code (char token 0)) 126)
-           (char/= (char token 0) #\+)
-           (string-downcase token))))
+  "TOKEN as a chord key: (values KEY SHIFT-P), or NIL when it is none. KEY is a
++CANVAS-KEY-NAMES+ name as listed, one ASCII graphic character other than \"+\", or
+one character above ASCII, letters in lower case. SHIFT-P: Shift may go with it."
+  (let ((name (find token +canvas-key-names+ :test #'string-equal)))
+    (cond (name (values name (string/= name "Plus")))
+          ((notevery (lambda (char) (< (char-code char) 128)) token)
+           (%unicode-chord-key token))
+          ((and (= (length token) 1)
+                (char<= #\! (char token 0) #\~)
+                (char/= (char token 0) #\+))
+           (values (string-downcase token) (alpha-char-p (char token 0)))))))
 
 (defun key-chord (string)
   "The canonical key chord for STRING (\"ctrl+Z\" -> \"Ctrl+z\"). See the file header."
   (unless (stringp string)
     (%canvas-error "a key chord must be a string: ~S" string))
-  (let* ((tokens (%split string #\+))
-         (key (and (every #'plusp (mapcar #'length tokens))
-                   (%chord-key (car (last tokens)))))
-         (modifiers '()))
-    (unless key
-      (%canvas-error "invalid key chord ~S (want modifiers and one key, joined with +)" string))
-    (dolist (token (butlast tokens))
-      (let ((modifier (cdr (assoc token +key-modifiers+ :test #'string-equal))))
-        (when (or (null modifier) (member modifier modifiers :test #'string=))
-          (%canvas-error "invalid key chord ~S: unknown or repeated modifier ~S" string token))
-        (push modifier modifiers)))
-    (when (and (member "Shift" modifiers :test #'string=)
-               (or (string= key "Plus")
-                   (and (= (length key) 1) (not (%ascii-lower-p (char key 0))))))
-      (%canvas-error "invalid key chord ~S: with Shift the browser reports the shifted character"
-                     string))
-    (format nil "~{~A+~}~A"
-            (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
-            key)))
+  (let ((tokens (%split string #\+))
+        (modifiers '()))
+    (multiple-value-bind (key shift-p)
+        (when (every #'plusp (mapcar #'length tokens))
+          (%chord-key (car (last tokens))))
+      (unless key
+        (%canvas-error "invalid key chord ~S (want modifiers and one key, joined with +)" string))
+      (dolist (token (butlast tokens))
+        (let ((modifier (cdr (assoc token +key-modifiers+ :test #'string-equal))))
+          (when (or (null modifier) (member modifier modifiers :test #'string=))
+            (%canvas-error "invalid key chord ~S: unknown or repeated modifier ~S" string token))
+          (push modifier modifiers)))
+      (when (and (member "Shift" modifiers :test #'string=) (not shift-p))
+        (%canvas-error "invalid key chord ~S: with Shift the browser reports the shifted character"
+                       string))
+      (format nil "~{~A+~}~A"
+              (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
+              key))))
 
 (defun key-chord-p (string)
   "0.9.0 (#36): the canonical chord of STRING, or NIL where KEY-CHORD would signal. Never signals."
