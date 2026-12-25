@@ -40,7 +40,9 @@ a feature, an operation kind or one of :LINEAR-GRADIENT :RADIAL-GRADIENT :DASHES
 (DRAW-OPERATION-FEATURES), or a list (feature kind ...), that feature on operations of those
 kinds only: (:dashes :rect :rounded-rect :oval :path) for a renderer that dashes only lines. The
 shape of a shadow counts as a feature of the shadow, so :PATH includes the shadow of a path and
-(:path :shadow) is nothing else. RESOLVE-DRAW-LIST refuses any other entry with a CANVAS-ERROR.")
+(:path :shadow) is nothing else. :SAVE and :RESTORE are no entries: every renderer has them, for
+a list without them no longer balances. RESOLVE-DRAW-LIST refuses any other entry with a
+CANVAS-ERROR.")
   (:method ((renderer draw-renderer)) '()))
 
 (defun %unsupported-feature (operation entries)
@@ -61,12 +63,14 @@ shape of a shadow counts as a feature of the shadow, so :PATH includes the shado
            (error 'canvas-error
                   :message (let ((*print-circle* t))
                              (format nil "an unsupported feature is a feature or (feature kind ~
-                                          ...), not ~S" what))))
+                                          ...), but for :SAVE and :RESTORE, not ~S" what))))
          (kind-p (kind) (member kind *draw-operation-kinds*)))
     (unless (%proper-list-p entries) (refuse entries))
     (dolist (entry entries entries)
       (let ((feature (if (consp entry) (first entry) entry)))
         (unless (and (or (kind-p feature) (member feature *draw-paint-features*))
+                     ;; a list with one of a pair left out does not balance
+                     (not (member feature '(:save :restore)))
                      (or (atom entry)
                          (and (%proper-list-p entry) (rest entry) (every #'kind-p (rest entry)))))
           (refuse entry))))))
@@ -84,7 +88,9 @@ shape of a shadow counts as a feature of the shadow, so :PATH includes the shado
         (remove-if (lambda (stand-in) (%unsupported-feature stand-in entries))
                    (if clip
                        (list (apply #'draw-clip-rect clip))
-                       (draw-operation-placeholder operation :measurer measurer))))))
+                       ;; a text that the measurer cannot lay out has no bounds to outline
+                       (handler-case (draw-operation-placeholder operation :measurer measurer)
+                         (text-measurement-unsupported () '())))))))
 
 (defun render-unsupported (renderer operation index &key (feature (first operation)))
   "Signal UNSUPPORTED-DRAW-OPERATION for OPERATION, at INDEX of the list RENDERER draws, and

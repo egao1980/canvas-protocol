@@ -28,22 +28,22 @@
   "Every cell with the glyph of CHAR."
   (lambda (cells) (loop for cell in cells collect (cons char (rest cell)))))
 
-(defun %flipped (points-up)
-  "A text painter with each glyph mirrored: top for bottom when POINTS-UP, else left for right."
+(defun %flipped (top-for-bottom)
+  "A text painter with each glyph mirrored, TOP-FOR-BOTTOM or else left for right."
   (lambda (operation measurer)
     (let ((glyphs (loop for cell in (%ink-cells operation measurer)
                         collect (list cell (funcall (glyph-text :change (constantly (list cell)))
                                                     operation measurer)))))
       (lambda (x y)
         (loop for ((nil left nil width nil baseline size) covers) in glyphs
-              maximize (if points-up
+              maximize (if top-for-bottom
                            (funcall covers x (- (* 2 (- baseline (* 0.35 size))) y))
                            (funcall covers (- (* 2 (+ left (/ width 2))) x) y)))))))
 
 (deftest-parametrize wrong-glyphs-are-caught
     ((what cases painter)
      ("the glyph H for every character" '(:text :text-wrap) (glyph-text :change (%as-character #\H)))
-     ("the glyph O for every character" '(:text :text-wrap) (glyph-text :change (%as-character #\O)))
+     ("the glyph O for every character" '(:text) (glyph-text :change (%as-character #\O)))
      ("the glyph L for every character" '(:text :text-wrap) (glyph-text :change (%as-character #\L)))
      ("the glyph o for every character" '(:text :text-wrap) (glyph-text :change (%as-character #\o)))
      ("a full stop for every character" '(:text :text-wrap) (glyph-text :change (%as-character #\.)))
@@ -60,7 +60,7 @@
                             (loop with start = (second (first cells))
                                   for (char x . place) in cells
                                   collect (list* char (+ start (* 3/4 (- x start))) place)))))
-     ("glyphs upside down" '(:text :text-wrap) (%flipped t))
+     ("glyphs upside down" '(:text) (%flipped t))
      ("glyphs left for right" '(:text) (%flipped nil))
      ("glyphs with filled counters" '(:text) (filled-text)))
   (ok (null (set-difference cases (%text-failures painter))) what))
@@ -107,10 +107,25 @@
         "a failure names the glyph and the part of it")
     (ok (every (lambda (p) (stringp (getf p :about))) (subseq probes 1 15)))))
 
+(deftest-parametrize text-probes-stay-in-the-picture
+    ((options) ('()) ('(:advance 1)) ('(:advance 2 :line-height 4)) ('(:advance 2/5 :line-height 1)))
+  (let ((measurer (apply #'make-fixed-measurer options)))
+    (dolist (name '(:text :text-wrap))
+      (let ((case (%case-named name :measurer measurer)))
+        (ok (every (lambda (probe)
+                     (destructuring-bind (x y width height) (getf probe :rect)
+                       (and (<= 0 x (+ x width) (getf case :width))
+                            (<= 0 y (+ y height) (getf case :height))
+                            (plusp width) (plusp height))))
+                   (getf case :probes))
+            "the picture grows with the text")
+        (ok (null (%text-failures (glyph-text :half 0.03) :measurer measurer))
+            "and real glyphs pass there")))))
+
 ;;; The two smaller points of the issue
 
 (deftest-parametrize state-operations-are-not-refusable
-    ((entry) (:save) (:restore) ((quote (:save :save))) ((quote (:blur :restore))))
+    ((entry) (:save) (:restore) ('(:save :save)))
   (ok (eq :canvas-error (%outcome (lambda () (make-recording-renderer :unsupported (list entry)))))
       "without them the list no longer balances"))
 

@@ -244,7 +244,23 @@
                (%ordered :green :increasing '(32 46) '(32 49) '(32 53))
                (%solid 3 3 (%white)))))
 
-;;; Text: the probes are where the renderer's own measurer says the text is
+;;; Text: the probes are where the renderer's own measurer says the text is.
+;;;
+;;; Ink somewhere in a measured box is not yet text: a box, a frame or a bar has it too
+;;; (canvas-protocol#55). What tells glyphs from any fixed pattern without naming a font is
+;;; where well-known letters have ink and where they have none. The letters are chosen so that
+;;; every ordinary upright font agrees, and each zone keeps clear of where fonts differ:
+;;;
+;;;   .  and  '   have their ink on opposite sides of a height of 3/10 of the font size (a
+;;;               full stop ends below 2/10, an apostrophe starts above 4/10), so no picture
+;;;               that is the same for both passes, and none that fills or frames its box
+;;;   L           is empty at the top right: not the box around the glyph's ink, not mirrored
+;;;   O           has a hole between two sides: counters are not filled
+;;;   O O         has a gap where the space is, and the second O where it was measured
+;;;   hello       ends in a letter lower than the ones before it, on each wrapped line
+;;;
+;;; A zone that must be empty is cut to the whole pixels inside it, one that must have ink
+;;; is grown to those that touch it, so antialiasing and hinting never decide.
 
 (defun %pixel-rect (x y width height picture-width picture-height)
   "The whole pixels that cover the box, cut to the picture, or NIL when none are left."
@@ -254,44 +270,147 @@
     (when (and (< left right) (< top bottom))
       (list left top (- right left) (- bottom top)))))
 
-(defun %text-probes (operation measurer width height)
-  "Ink on every line of the text OPERATION, and none farther than half the font size outside
-its bounds, in a picture WIDTH by HEIGHT."
+(defparameter *glyph-zones*
+  '(("." (0 1) (3/10 :top) :none "nothing above the dot")
+    ("." (0 1) (:bottom 3/10) :some "the dot")
+    ("'" (0 1) (3/10 :top) :some "the mark")
+    ("'" (0 1) (:bottom 3/10) :none "nothing below the mark")
+    ("L" (0 1/2) (3/10 :top) :some "the stem")
+    ("L" (7/10 1) (3/10 :top) :none "nothing right of the stem")
+    ("L" (1/2 1) (:bottom 3/10) :some "the foot")
+    ("O" (0 2/5) (1/4 9/20) :some "the left side")
+    ("O" (2/5 3/5) (3/10 2/5) :none "the hole")
+    ("O" (3/5 1) (1/4 9/20) :some "the right side")
+    ("hell" (0 1) (3/5 :top) :some "the tall letters")
+    ("o" (0 1) (13/20 :top) :none "nothing above the o")
+    ("o" (0 1) (:bottom 13/20) :some "the o"))
+  "(text (from to) (low high) expect what): whether TEXT has ink in the zone from FROM to TO of
+its measured width, LOW to HIGH font sizes above the baseline, :BOTTOM and :TOP being the edges
+of its line.")
+
+(defun %zone-probe (expect left top right bottom about)
+  "A list of the ink probe of the zone, or NIL when no whole pixel lies in an empty one."
+  (multiple-value-bind (left top right bottom)
+      (if (eq expect :none)
+          (values (ceiling left) (ceiling top) (floor right) (floor bottom))
+          (values (floor left) (floor top) (ceiling right) (ceiling bottom)))
+    (when (and (< left right) (< top bottom))
+      (list (append (%ink expect left top (- right left) (- bottom top)) (list :about about))))))
+
+(defun %zone-probes (text x width line size)
+  "The probes of the *GLYPH-ZONES* of TEXT, drawn at SIZE from X, WIDTH wide, on LINE, a line's
+property list in the picture's coordinates."
+  (destructuring-bind (&key y height baseline &allow-other-keys) line
+    (flet ((down (level)
+             (case level
+               (:top y)
+               (:bottom (+ y height))
+               (t (- baseline (* level size))))))
+      (loop for (name (from to) (low high) expect what) in *glyph-zones*
+            when (string= name text)
+              append (%zone-probe expect (+ x (* from width)) (down high) (+ x (* to width))
+                                  (down low) (format nil "~A: ~A" text what))))))
+
+(defun %text-lines (operation measurer)
+  "The lines of the text OPERATION, in the picture's coordinates."
   (destructuring-bind (string x y style wrap-width) (rest operation)
-    (let ((margin (/ (getf style :size) 2)))
-      (destructuring-bind (left top box-width box-height)
-          (draw-operation-bounds operation :measurer measurer)
-        (let ((left (floor (- left margin)))
-              (top (floor (- top margin)))
-              (right (ceiling (+ left box-width margin)))
-              (bottom (ceiling (+ top box-height margin))))
-          (loop for (expect . rect)
-                  in (append
-                      (with-text-layout (layout measurer string style wrap-width)
-                        (loop for line in (text-layout-lines layout)
-                              collect (list :some (+ x (getf line :x)) (+ y (getf line :y))
-                                            (getf line :width) (getf line :height))))
-                      (list (list :none 0 0 left height)
-                            (list :none right 0 (- width right) height)
-                            (list :none 0 0 width top)
-                            (list :none 0 bottom width (- height bottom))))
-                for pixels = (destructuring-bind (x y w h) rect
-                               (%pixel-rect x y w h width height))
-                when pixels collect (apply #'%ink expect pixels)))))))
+    (with-text-layout (layout measurer string style wrap-width)
+      (loop for line in (text-layout-lines layout)
+            collect (list :x (+ x (getf line :x)) :y (+ y (getf line :y))
+                          :width (getf line :width) :height (getf line :height)
+                          :baseline (+ y (getf line :baseline)))))))
+
+(defun %line-probes (operation measurer)
+  "Ink on every line of the text OPERATION."
+  (loop for line in (%text-lines operation measurer)
+        for left = (floor (getf line :x))
+        for top = (floor (getf line :y))
+        collect (%ink :some left top
+                      (- (ceiling (+ (getf line :x) (getf line :width))) left)
+                      (- (ceiling (+ (getf line :y) (getf line :height))) top))))
+
+(defun %text-extent (operations measurer)
+  "-> (values left top right bottom), whole pixels: the bounds of the text OPERATIONS, each with
+half its font size around it."
+  (loop for operation in operations
+        for margin = (/ (getf (fifth operation) :size) 2)
+        for (x y width height) = (draw-operation-bounds operation :measurer measurer)
+        minimize (floor (- x margin)) into left
+        minimize (floor (- y margin)) into top
+        maximize (ceiling (+ x width margin)) into right
+        maximize (ceiling (+ y height margin)) into bottom
+        finally (return (values left top right bottom))))
+
+(defun %text-case (name operations probes measurer width height)
+  "The case of the text OPERATIONS: PROBES, and no ink outside their extent. The picture is WIDTH
+by HEIGHT, or larger when MEASURER's text needs it."
+  (multiple-value-bind (left top right bottom) (%text-extent operations measurer)
+    (let ((width (max width right)) (height (max height bottom)))
+      (apply #'%draw-case name width height operations
+             (append probes
+                     (loop for (x y w h) in (list (list 0 0 left height)
+                                                  (list right 0 (- width right) height)
+                                                  (list 0 0 width top)
+                                                  (list 0 bottom width (- height bottom)))
+                           for pixels = (%pixel-rect x y w h width height)
+                           when pixels collect (apply #'%ink :none pixels)))))))
+
+(defun %glyphs-case (measurer)
+  "One word, then the letters of *GLYPH-ZONES* side by side, larger, so that their parts are
+several pixels wide, and apart by half their size."
+  (let* ((size 32)
+         (style (make-text-style :size size))
+         (word (draw-text "Hg" 16 12 (make-text-style :size 16)))
+         (letters (flet ((after (operation)
+                           (nth-value 2 (%text-extent (list operation) measurer))))
+                    (loop with x = (max 48 (after word))
+                          for string in '("." "'" "L" "O O")
+                          for operation = (draw-text string x 20 style)
+                          collect operation
+                          do (setf x (after operation)))))
+         (o (with-text-layout (layout measurer "O" style) (text-layout-width layout)))
+         ;; clear of the sides of an O that reaches out of its box a little
+         (clear (/ size 20)))
+    (%text-case
+     :text (cons word letters)
+     (append
+      (%line-probes word measurer)
+      (loop for letter in letters
+            for string = (second letter)
+            for line = (first (%text-lines letter measurer))
+            for left = (getf line :x)
+            for right = (+ left (getf line :width))
+            append (if (string= string "O O")
+                       (append (%zone-probes "O" left o line size)
+                               (%zone-probes "O" (- right o) o line size)
+                               (%zone-probe :none (+ left o clear) (getf line :y)
+                                            (- right o clear)
+                                            (+ (getf line :y) (getf line :height))
+                                            "O O: a gap where the space is"))
+                       (%zone-probes string left (- right left) line size))))
+     measurer 256 96)))
+
+(defun %wrap-case (measurer)
+  "One word twice: half the width always holds the word."
+  (let* ((size 16)
+         (style (make-text-style :size size)))
+    (flet ((width-of (string)
+             (with-text-layout (layout measurer string style) (text-layout-width layout))))
+      (let* ((words "hello hello")
+             (operation (draw-text words 8 4 style :width (/ (width-of words) 2)))
+             (hell (width-of "hell"))
+             (hello (width-of "hello")))
+        (%text-case
+         :text-wrap (list operation)
+         (append (%line-probes operation measurer)
+                 (loop for line in (%text-lines operation measurer)
+                       for x = (getf line :x)
+                       append (%zone-probes "hell" x hell line size)
+                       append (%zone-probes "o" (+ x hell) (- hello hell) line size)))
+         measurer 128 96)))))
 
 (defun %text-cases (measurer)
-  (flet ((text-case (name width height operation)
-           (apply #'%draw-case name width height operation
-                  (%text-probes operation measurer width height))))
-    (let ((style (make-text-style :size 16))
-          ;; one word twice: half the width always holds the word
-          (words "hello hello"))
-      (list (text-case :text 96 48 (draw-text "Hg" 16 12 style))
-            (text-case :text-wrap 128 96
-                       (draw-text words 8 4 style
-                                  :width (/ (with-text-layout (layout measurer words style)
-                                              (text-layout-width layout))
-                                            2)))))))
+  (list (%glyphs-case measurer) (%wrap-case measurer)))
 
 ;;; Images: 4 by 4 pixels in four quadrants, red and green over blue and yellow
 
@@ -317,9 +436,10 @@ its bounds, in a picture WIDTH by HEIGHT."
 (defun draw-conformance-cases (&key (measurer (make-fixed-measurer)) (image #'identity))
   "The 41 conformance cases of a renderer, each a property list (:name keyword :width w
 :height h :draw-list operations :probes probes), fresh on every call. MEASURER is the
-renderer's own: the text cases put their probes where it says the text is. IMAGE turns the
-description of a source image, (:width 4 :height 4 :pixels ((r g b a) ...)) with rows from the
-top, into the renderer's own source."
+renderer's own: the text cases put their probes where it says the text is, and a probe of a
+part of a glyph says which in :ABOUT, a string. IMAGE turns the description of a source image,
+(:width 4 :height 4 :pixels ((r g b a) ...)) with rows from the top, into the renderer's own
+source."
   (append (%shape-cases) (%stroke-cases) (%path-cases) (%transform-cases) (%clip-cases)
           (%opacity-cases) (%gradient-cases) (%blur-cases) (%text-cases measurer)
           (%image-cases image)))
