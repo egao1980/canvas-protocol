@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.10.0"
+  :version "0.11.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -16,8 +16,9 @@
                (:version "crypto-backend-ironclad" "0.2.1")
                ;; 0.5.0: the SVG allowlist and accept matching are policies (#10)
                (:version "policy-protocol" "0.4.1")
-               (:version "logic-protocol" "0.3.0")
-               (:version "logic-backend-datalog" "0.3.0")
+               ;; 0.11.0: from 0.4.1 :assume through NOT is right under threads (#49)
+               (:version "logic-protocol" "0.4.1")
+               (:version "logic-backend-datalog" "0.4.1")
                ;; 0.10.0: a chord key above ASCII: properties, case, NFC (#42)
                (:version "cl-stack-unicode" "0.1.0"))
   :serial t
@@ -46,6 +47,13 @@
                              (:file "page")
                              (:file "chart")
                              (:file "theme")
+                             ;; 0.11.0: the theme as data (#49)
+                             (:file "theme-values")
+                             (:file "theme-rules")
+                             (:file "theme-model")
+                             (:file "theme-default")
+                             (:file "theme-css")
+                             (:file "theme-json")
                              (:file "svg"))))
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
@@ -86,7 +94,10 @@
                (:file "un-issues-test")
                ;; 0.10.0 (canvas-protocol#42)
                (:file "unicode-chord-test")
-               (:file "un-gallery-test"))
+               (:file "un-gallery-test")
+               ;; 0.11.0 (canvas-protocol#49)
+               (:file "theme-data-test")
+               (:file "theme-review-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

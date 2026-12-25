@@ -118,3 +118,21 @@ Signalled like every coercion error: ERROR inside USE-VALUE and USE-DEFAULT."))
   ((chart :initarg :chart :initform nil :reader chart-backend-missing-chart))
   (:default-initargs
    :message "no chart backend: bind *chart-backend* (e.g. load canvas-backend-svg) or pass :backend"))
+
+;;; The theme as data (0.11.0, canvas-protocol#49)
+
+(define-condition canvas-theme-error (canvas-error) ()
+  (:documentation "A theme that does not hold together, a colour text that is not #rrggbb, a
+state the theme lacks, or a document PARSE-THEME-JSON cannot read as a theme."))
+
+(define-condition canvas-unknown-token (canvas-theme-error)
+  ((name :initarg :name :initform nil :reader canvas-unknown-token-name
+         :documentation "The name that was asked for."))
+  (:documentation "THEME-VALUE / THEME-CSS-VALUE of a name the theme has no token for.
+Restart USE-VALUE: its value is returned as the function's own result.")
+  (:report (lambda (c s)
+             (format s "Canvas error: the theme has no token ~S~@[: ~A~]"
+                     (canvas-unknown-token-name c) (canvas-error-message c)))))
+
+(defun %theme-error (control &rest args)
+  (error 'canvas-theme-error :message (apply #'format nil control args)))

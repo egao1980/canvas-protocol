@@ -9,7 +9,8 @@
 ;;; ASSET-CONTENT-TYPE, ASSET-LICENSE (text of the licence file, or NIL),
 ;;; ASSET-INFO -> plist (:name :file :version :license :source :integrity
 ;;;   :content-type :sha256), ASSET-SHA256 -> the lowercase hex recorded in
-;;;   assets/SHA256SUMS.
+;;;   assets/SHA256SUMS; for "canvas.css" under a theme other than :PLACEHOLDER
+;;;   the SHA-256 of the bytes served (0.11.0).
 ;;; An unknown name -> CANVAS-ASSET-NOT-FOUND (restart USE-VALUE: octets/value to return).
 ;;; THEME-STYLESHEET theme -> octets; method (eql :placeholder) = assets/canvas.css;
 ;;;   an unknown theme -> CANVAS-ERROR. H4h-0b adds (eql :engels) and makes it the default.
@@ -322,9 +323,13 @@ For serving large assets without a copy per request; ASSET-BYTES copies."
     (getf plist :content-type)))
 
 (defun asset-sha256 (name)
+  "Lowercase hex SHA-256 of NAME's bytes as they are served: the recorded sum, and for
+\"canvas.css\" under a *CANVAS-THEME* other than :PLACEHOLDER that of the theme's sheet."
   (%with-asset (plist name)
-    (or (getf plist :sha256)
-        (cdr (assoc (getf plist :file) *asset-sums* :test #'string=)))))
+    (cond ((getf plist :sha256))
+          ((and (string= name "canvas.css") (not (eq *canvas-theme* :placeholder)))
+           (%octets-sha256 (theme-stylesheet *canvas-theme*)))
+          (t (cdr (assoc (getf plist :file) *asset-sums* :test #'string=))))))
 
 (defun asset-info (name)
   (%with-asset (plist name)
