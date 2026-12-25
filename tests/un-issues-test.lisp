@@ -8,9 +8,10 @@
   "The string of the characters with CODES (the source stays ASCII)."
   (map 'string #'code-char codes))
 
-;;; canvas-protocol#36: KEY-CHORD is unchanged. The keys + and space are
-;;; spelled "Plus" and "Space" in a chord; the literal characters and a key
-;;; above ASCII are not chords (KEY-CHORD-REFUSALS in hx-attributes-test.lisp).
+;;; canvas-protocol#36: the keys + and space are spelled "Plus" and "Space" in
+;;; a chord; the literal characters are not chords (KEY-CHORD-REFUSALS in
+;;; hx-attributes-test.lisp). One character above ASCII is a chord since 0.10.0
+;;; (canvas-protocol#42, the owner's decision): unicode-chord-test.lisp.
 
 (deftest-parametrize key-chord-still-refuses
     ((what thunk)
@@ -20,12 +21,7 @@
      ("Ctrl++" (lambda () (key-chord "Ctrl++")))
      ("Ctrl+ and a space" (lambda () (key-chord "Ctrl+ ")))
      ("alt++" (lambda () (key-chord "alt++")))
-     ;; a key above ASCII is not a chord
-     ("e acute" (lambda () (key-chord (ch #xE9))))
-     ("E acute" (lambda () (key-chord (ch #xC9))))
-     ("Ctrl+E acute" (lambda () (key-chord (s+ "Ctrl+" (ch #xC9)))))
-     ("Cyrillic ZHE after modifiers" (lambda () (key-chord (s+ "alt+ctrl+" (ch #x416)))))
-     ("a CJK ideograph" (lambda () (key-chord (s+ "meta+" (ch #x4E2D)))))
+     ;; above ASCII: not one character, or a control character
      ("two characters above ASCII" (lambda () (key-chord (ch #xE9 #xE9))))
      ("a control character above ASCII (U+0085)" (lambda () (key-chord (ch #x85))))
      ;; and the rest, as in 0.8.1
@@ -87,8 +83,6 @@
      ("a lone space" " ")
      ("Ctrl++" "Ctrl++")
      ("Ctrl+ and a space" "Ctrl+ ")
-     ("e acute" (ch #xE9))
-     ("Ctrl+E acute" (s+ "Ctrl+" (ch #xC9)))
      ("a control character (U+0085)" (ch #x85))
      ("empty" "")
      ("no key after the modifier" "Ctrl+")

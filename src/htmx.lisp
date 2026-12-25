@@ -82,13 +82,13 @@
 ;;; - Key: a name in +CANVAS-KEY-NAMES+, matched case-insensitively and
 ;;;   printed as listed ("arrowup" -> "ArrowUp", "space" -> "Space"); or one
 ;;;   ASCII graphic character other than "+" (code 33..126), a letter printed
-;;;   in lower case ("Ctrl+Z" -> "Ctrl+z"). The "+" key is "Plus", the space
-;;;   bar "Space".
+;;;   in lower case ("Ctrl+Z" -> "Ctrl+z"); or one character above ASCII (0.10.0,
+;;;   below). The "+" key is "Plus", the space bar "Space".
 ;;; - Shift with a one-character key that is not a letter -> CANVAS-ERROR: the
 ;;;   browser reports the shifted character itself ("?", not Shift+/), so the
 ;;;   chord could never match. Shift with "Plus" -> CANVAS-ERROR likewise.
 ;;; - A repeated modifier, an empty token ("Ctrl++", "", "Ctrl+"), a key that
-;;;   is neither, a non-string -> CANVAS-ERROR.
+;;;   is none of these, a non-string -> CANVAS-ERROR.
 ;;;
 ;;; HTMX-RESPONSE-HEADERS -> alist ("HX-..." . string) sorted by header name
 ;;; (string<). Keys -> headers: :location HX-Location, :push-url HX-Push-Url,
@@ -110,9 +110,35 @@
 
 ;;; ---- 0.9.0 (#36) ----
 ;;; KEY-CHORD-P string -> KEY-CHORD's canonical chord, or NIL where KEY-CHORD
-;;; signals (a non-string too). KEY-CHORD is unchanged: the "+" key and the space
-;;; bar are spelled "Plus" and "Space" ("Ctrl+Plus"), so "+", "Ctrl++", " ",
-;;; "Ctrl+ " and a key above ASCII are not chords.
+;;; signals (a non-string too). The "+" key and the space bar are spelled "Plus"
+;;; and "Space" ("Ctrl+Plus"), so "+", "Ctrl++", " " and "Ctrl+ " are not chords.
+;;;
+;;; ---- 0.10.0 (#42) ----
+;;; The owner's decision (2026-12-25): one character above ASCII may be the key of
+;;; a chord ("Ctrl+" and e acute); "+" and space stay refused. The rest of this
+;;; note is the contract's reading of it.
+;;; - One character: after NFC, one base character and any combining marks
+;;;   (General_Category M*), which is what a KeyboardEvent.key string can hold (UI
+;;;   Events). The base is a letter, number, punctuation mark or symbol (L*, N*,
+;;;   P*, S*). Refused: controls, format characters, private use, surrogates and
+;;;   unassigned (C*), every kind of space (Z*; data-canvas-keys is split at white
+;;;   space), a mark alone, two base characters (an emoji sequence).
+;;; - Canonical form: NFC, in the lower case of JavaScript's toLowerCase (the
+;;;   root locale's full mapping), then NFC again. NFC may land on ASCII (KELVIN SIGN
+;;;   -> "k", GREEK QUESTION MARK -> ";"). No compatibility folding: a full-width
+;;;   "+" (U+FF0B) is its own key, not "Plus".
+;;; - Shift goes with a key whose lower and upper case differ, as with a-z; any
+;;;   other key refuses it (a CJK, Hebrew or Arabic letter, a currency sign),
+;;;   because the browser reports the shifted character itself.
+;;; - KEY-CHORD-P answers the canonical chord. It never signals.
+;;; - data-canvas-keys and the request parameter "key" carry the character itself.
+;;;   aria-keyshortcuts takes the same key, with Ctrl written Control; nothing here
+;;;   writes that attribute.
+;;; - The key is the logical one: a layout that has no e acute cannot press
+;;;   "Ctrl+" e acute. A chord for the key's position is #45.
+;;; - The Unicode properties, case and NFC are unicode-protocol's (cl-stack-unicode);
+;;;   a chord in ASCII never calls it. canvas-keys.js does the same with the
+;;;   browser's normalize, toLowerCase and \p{M}.
 
 (defparameter +htmx-swap-styles+
   '((:inner-html . "innerHTML") (:outer-html . "outerHTML")
@@ -238,38 +264,61 @@
 (defparameter +key-modifier-order+ '("Ctrl" "Alt" "Shift" "Meta")
   "The order KEY-CHORD prints modifiers in.")
 
+(defun %one-character-p (string)
+  "STRING is one base character (a letter, number, punctuation mark or symbol) and
+any combining marks: what KeyboardEvent.key holds for a key that types."
+  (flet ((category-in-p (char initials)
+           (find (char (symbol-name (stack-unicode:general-category (char-code char))) 0)
+                 initials)))
+    (and (plusp (length string))
+         (category-in-p (char string 0) "LNPS")
+         (every (lambda (char) (category-in-p char "M")) (subseq string 1)))))
+
+(defun %unicode-chord-key (token)
+  "TOKEN, with a character above ASCII, as a chord key: (values KEY SHIFT-P) as
+%CHORD-KEY, or NIL. canvas-keys.js folds the pressed key in the same steps."
+  (unless (some (lambda (char) (<= #xD800 (char-code char) #xDFFF)) token)
+    (let* ((composed (stack-unicode:normalize token :form :nfc))
+           (lower (stack-unicode:downcase composed))
+           (key (stack-unicode:normalize lower :form :nfc)))
+      (when (%one-character-p key)
+        (values key (string/= lower (stack-unicode:upcase composed)))))))
+
 (defun %chord-key (token)
-  "TOKEN as a chord key: a +CANVAS-KEY-NAMES+ name as listed, or one ASCII
-graphic character other than \"+\" (letters lowercased); else NIL."
-  (or (find token +canvas-key-names+ :test #'string-equal)
-      (and (= (length token) 1)
-           (<= 33 (char-code (char token 0)) 126)
-           (char/= (char token 0) #\+)
-           (string-downcase token))))
+  "TOKEN as a chord key: (values KEY SHIFT-P), or NIL when it is none. KEY is a
++CANVAS-KEY-NAMES+ name as listed, one ASCII graphic character other than \"+\", or
+one character above ASCII, letters in lower case. SHIFT-P: Shift may go with it."
+  (let ((name (find token +canvas-key-names+ :test #'string-equal)))
+    (cond (name (values name (string/= name "Plus")))
+          ((notevery (lambda (char) (< (char-code char) 128)) token)
+           (%unicode-chord-key token))
+          ((and (= (length token) 1)
+                (char<= #\! (char token 0) #\~)
+                (char/= (char token 0) #\+))
+           (values (string-downcase token) (alpha-char-p (char token 0)))))))
 
 (defun key-chord (string)
   "The canonical key chord for STRING (\"ctrl+Z\" -> \"Ctrl+z\"). See the file header."
   (unless (stringp string)
     (%canvas-error "a key chord must be a string: ~S" string))
-  (let* ((tokens (%split string #\+))
-         (key (and (every #'plusp (mapcar #'length tokens))
-                   (%chord-key (car (last tokens)))))
-         (modifiers '()))
-    (unless key
-      (%canvas-error "invalid key chord ~S (want modifiers and one key, joined with +)" string))
-    (dolist (token (butlast tokens))
-      (let ((modifier (cdr (assoc token +key-modifiers+ :test #'string-equal))))
-        (when (or (null modifier) (member modifier modifiers :test #'string=))
-          (%canvas-error "invalid key chord ~S: unknown or repeated modifier ~S" string token))
-        (push modifier modifiers)))
-    (when (and (member "Shift" modifiers :test #'string=)
-               (or (string= key "Plus")
-                   (and (= (length key) 1) (not (%ascii-lower-p (char key 0))))))
-      (%canvas-error "invalid key chord ~S: with Shift the browser reports the shifted character"
-                     string))
-    (format nil "~{~A+~}~A"
-            (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
-            key)))
+  (let ((tokens (%split string #\+))
+        (modifiers '()))
+    (multiple-value-bind (key shift-p)
+        (when (every #'plusp (mapcar #'length tokens))
+          (%chord-key (car (last tokens))))
+      (unless key
+        (%canvas-error "invalid key chord ~S (want modifiers and one key, joined with +)" string))
+      (dolist (token (butlast tokens))
+        (let ((modifier (cdr (assoc token +key-modifiers+ :test #'string-equal))))
+          (when (or (null modifier) (member modifier modifiers :test #'string=))
+            (%canvas-error "invalid key chord ~S: unknown or repeated modifier ~S" string token))
+          (push modifier modifiers)))
+      (when (and (member "Shift" modifiers :test #'string=) (not shift-p))
+        (%canvas-error "invalid key chord ~S: with Shift the browser reports the shifted character"
+                       string))
+      (format nil "~{~A+~}~A"
+              (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
+              key))))
 
 (defun key-chord-p (string)
   "0.9.0 (#36): the canonical chord of STRING, or NIL where KEY-CHORD would signal. Never signals."
