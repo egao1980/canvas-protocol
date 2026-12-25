@@ -64,7 +64,8 @@ which would run before those checks.")
 (defgeneric text-layout-lines (layout)
   (:documentation "One property list a line, (:start :end :x :y :width :height :baseline). START
 and END are string indices: the first line starts at 0, each other one where the line before it
-ended."))
+ended, and the last ends at the string's length, unless the style's :MAX-LINES left lines out:
+then it ends where the first of those began."))
 
 (defun %unsupported-question (layout capability)
   (error 'text-measurement-unsupported :capability capability
@@ -87,8 +88,9 @@ outside answers the nearest line and its nearest cluster. Needs the capability :
     (%unsupported-question layout :hit-testing)))
 
 (defgeneric text-word-range (layout index)
-  (:documentation "-> (values start end): the word that holds INDEX, start <= INDEX < end. Needs
-the capability :WORD-RANGES.")
+  (:documentation "-> (values start end): the word that holds INDEX, start <= INDEX < end. At the
+string's length there is no word, and both are the length. The words are those of the whole
+string, also of lines that :MAX-LINES left out. Needs the capability :WORD-RANGES.")
   (:method ((layout text-layout) index)
     (declare (ignore index))
     (%unsupported-question layout :word-ranges)))
@@ -155,7 +157,8 @@ units of a pair answers that character's index; one out of range is a TYPE-ERROR
    (ascent :initarg :ascent :reader fixed-measurer-ascent
            :documentation "The baseline, down from a line's top, a multiple of the size."))
   (:documentation "A measurer that needs no font: every grapheme cluster has one width. Its
-answers are exact and the same on every machine (MAKE-FIXED-MEASURER)."))
+answers are the same on every machine, and exact rationals when the size, the wrap width and
+the style's :LINE-HEIGHT are rational; a float among them gives floats (MAKE-FIXED-MEASURER)."))
 
 (defun make-fixed-measurer (&key (advance 1/2) (line-height 3/2) (ascent 1))
   "A FIXED-MEASURER. The three are positive rationals, multiples of the font size; a float is a

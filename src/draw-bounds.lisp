@@ -63,8 +63,12 @@
 (defun draw-operation-bounds (operation &key (measurer (make-fixed-measurer)))
   "The box (x y width height) of OPERATION in its own coordinates, or NIL for one that only
 changes the state. No stroke width and no blur. A path's box holds its points, its control
-points and the whole oval of an arc; a text's is MEASURER's layout at its point, as wide as the
-wrap width when it has one; a shadow's is the shape's, moved by the offset."
+points and the whole oval of an arc; a text's is MEASURER's layout at its point, exactly as
+wide as the wrap width when it has one, also when a line sticks out of that; a shadow's is the
+shape's, moved by the offset. What is no valid operation is INVALID-DRAW-LIST, what is no
+measurer a TYPE-ERROR."
+  (check-type measurer text-measurer)
+  (%check-operation operation nil)
   (%operation-box (first operation) (rest operation) measurer))
 
 (defun %first-color (operation)
@@ -81,10 +85,10 @@ wrap width when it has one; a shadow's is the shape's, moved by the offset."
 (defun draw-operation-placeholder (operation &key (measurer (make-fixed-measurer)))
   "A draw list that stands for OPERATION: the outline of its bounds, 1 wide, in its first
 colour (an image: mid grey). A layer's is ((:save)), so that its restore still has something to
-close; another operation that only changes the state has none, NIL."
-  (if (eq :layer (first operation))
-      (list (draw-save))
-      (let ((box (draw-operation-bounds operation :measurer measurer)))
-        (when box
-          (destructuring-bind (x y width height) box
-            (list (draw-rect x y width height (make-stroke-paint (%first-color operation)))))))))
+close; another operation that only changes the state has none, NIL. Bad arguments as for
+DRAW-OPERATION-BOUNDS."
+  (let ((box (draw-operation-bounds operation :measurer measurer)))
+    (cond ((eq :layer (first operation)) (list (draw-save)))
+          (box (destructuring-bind (x y width height) box
+                 (list (draw-rect x y width height
+                                  (make-stroke-paint (%first-color operation)))))))))

@@ -31,16 +31,73 @@ DRAW-PROBE-FACTS as :ASSUME. It derives (:refused probe sample channel value low
 
 (defparameter *draw-channels* '(:red :green :blue :alpha))
 
-(defgeneric %probe-facts (rule id probe pixels)
-  (:documentation "The facts of PROBE, whose rule is RULE, but for (:probe ID).")
-  (:method (rule id probe pixels)
-    (declare (ignore id pixels))
-    (error 'canvas-error :message (format nil "no judge rule ~S: ~S" rule probe))))
+(defun %draw-byte-p (value) (typep value '(integer 0 255)))
 
-(defun %pixel-facts (id probe pixels why intervals)
-  "The pixel at PROBE's point: INTERVALS, (low high) for red, green and blue, and opaque."
+(defun %refuse-probe (probe control &rest args)
+  (error 'canvas-error :message (let ((*print-circle* t)) ; PROBE may be circular
+                                  (format nil "~?: ~S" control args probe))))
+
+(defun %probe-part (probe key predicate what)
+  "The value of KEY in PROBE when PREDICATE holds of it, else a CANVAS-ERROR."
+  (let ((value (getf probe key)))
+    (unless (funcall predicate value) (%refuse-probe probe "~S must be ~A" key what))
+    value))
+
+(defun %pixel-point-p (value)
+  (and (%proper-list-p value) (= 2 (length value)) (every #'integerp value)))
+
+(defun %probe-point (probe)
+  (%probe-part probe :at #'%pixel-point-p "the (x y) of a pixel, integers"))
+
+(defun %check-probe-colors (probe &rest keys)
+  (dolist (key keys)
+    (%probe-part probe key
+                 (lambda (value)
+                   (and (%proper-list-p value) (= 3 (length value)) (every #'%draw-byte-p value)))
+                 "a colour (red green blue) of integers 0-255")))
+
+(defgeneric %probe-points (rule probe)
+  (:documentation "The points (x y) of the pixels that PROBE, whose rule is RULE, is judged by.
+A malformed probe is a CANVAS-ERROR.")
+  (:method (rule probe) (%refuse-probe probe "no judge rule ~S" rule))
+  (:method ((rule (eql :solid)) probe)
+    (%check-probe-colors probe :color)
+    (list (%probe-point probe)))
+  (:method ((rule (eql :mix)) probe)
+    (%check-probe-colors probe :from :to)
+    (%probe-part probe :amount (lambda (value) (typep value '(real 0 1))) "a real 0-1")
+    (list (%probe-point probe)))
+  (:method ((rule (eql :between)) probe)
+    (%check-probe-colors probe :from :to)
+    (list (%probe-point probe)))
+  (:method ((rule (eql :ordered)) probe)
+    (%probe-part probe :channel (lambda (value) (member value *draw-channels*)) "a channel")
+    (%probe-part probe :direction (lambda (value) (member value '(:increasing :decreasing)))
+                 ":INCREASING or :DECREASING")
+    (%probe-part probe :points
+                 (lambda (value)
+                   (and (%proper-list-p value) (<= 2 (length value)) (every #'%pixel-point-p value)))
+                 "two or more (x y), integers"))
+  (:method ((rule (eql :ink)) probe)
+    (%check-probe-colors probe :background)
+    (%probe-part probe :expect (lambda (value) (member value '(:some :none))) ":SOME or :NONE")
+    (destructuring-bind (x y width height)
+        (%probe-part probe :rect
+                     (lambda (value)
+                       (and (%proper-list-p value) (= 4 (length value)) (every #'integerp value)
+                            (every (lambda (size) (<= 0 size)) (cddr value))))
+                     "(x y width height), integers, no negative size")
+      (loop for row from y below (+ y height)
+            append (loop for column from x below (+ x width) collect (list column row))))))
+
+(defgeneric %probe-facts (rule id probe pixels)
+  (:documentation "The facts of PROBE, whose rule is RULE, but for (:probe ID). PIXELS has the
+(red green blue alpha) of each of %PROBE-POINTS."))
+
+(defun %pixel-facts (id pixels why intervals)
+  "The one pixel of PIXELS: INTERVALS, (low high) for red, green and blue, and opaque."
   (loop for channel in *draw-channels*
-        for value in (multiple-value-list (apply pixels (getf probe :at)))
+        for value in (first pixels)
         for (low high reason) in (append (loop for (low high) in intervals
                                                collect (list low high why))
                                          '((254 255 :opaque)))
@@ -48,11 +105,11 @@ DRAW-PROBE-FACTS as :ASSUME. It derives (:refused probe sample channel value low
         collect (list :allowed id 0 channel low high reason)))
 
 (defmethod %probe-facts ((rule (eql :solid)) id probe pixels)
-  (%pixel-facts id probe pixels :rounding
+  (%pixel-facts id pixels :rounding
                 (loop for c in (getf probe :color) collect (list (1- c) (1+ c)))))
 
 (defmethod %probe-facts ((rule (eql :mix)) id probe pixels)
-  (%pixel-facts id probe pixels :rounding
+  (%pixel-facts id pixels :rounding
                 (loop with amount = (getf probe :amount)
                       for from in (getf probe :from)
                       for to in (getf probe :to)
@@ -60,16 +117,15 @@ DRAW-PROBE-FACTS as :ASSUME. It derives (:refused probe sample channel value low
                       collect (list (1- (floor exact)) (1+ (ceiling exact))))))
 
 (defmethod %probe-facts ((rule (eql :between)) id probe pixels)
-  (%pixel-facts id probe pixels :between-stops
+  (%pixel-facts id pixels :between-stops
                 (loop for from in (getf probe :from)
                       for to in (getf probe :to)
                       collect (list (1- (min from to)) (1+ (max from to))))))
 
 (defmethod %probe-facts ((rule (eql :ordered)) id probe pixels)
-  (destructuring-bind (&key points channel direction &allow-other-keys) probe
+  (destructuring-bind (&key channel direction &allow-other-keys) probe
     (let* ((position (position channel *draw-channels*))
-           (values (loop for point in points
-                         collect (nth position (multiple-value-list (apply pixels point)))))
+           (values (loop for pixel in pixels collect (nth position pixel)))
            (final (1- (length values))))
       (flet ((allowed (sample from slack why)
                ;; at least SLACK beyond FROM, in DIRECTION
@@ -85,24 +141,39 @@ DRAW-PROBE-FACTS as :ASSUME. It derives (:refused probe sample channel value low
                 (list (allowed final (first values) 3 :changes-more-than-rounding)))))))
 
 (defmethod %probe-facts ((rule (eql :ink)) id probe pixels)
-  (destructuring-bind (&key rect background expect &allow-other-keys) probe
-    (destructuring-bind (x y width height) rect
-      (list (list :value id 0 :ink
-                  (loop for row from y below (+ y height)
-                        sum (loop for column from x below (+ x width)
-                                  count (some (lambda (value ground) (< 1 (abs (- value ground))))
-                                              (multiple-value-list (funcall pixels column row))
-                                              background))))
-            (if (eq expect :some)
-                (list :allowed id 0 :ink 1 (* width height) :ink)
-                (list :allowed id 0 :ink 0 0 :ink))))))
+  (destructuring-bind (&key background expect &allow-other-keys) probe
+    (list (list :value id 0 :ink
+                (count-if (lambda (pixel)
+                            (some (lambda (value ground) (< 1 (abs (- value ground))))
+                                  pixel background))
+                          pixels))
+          (if (eq expect :some)
+              (list :allowed id 0 :ink 1 (length pixels) :ink)
+              (list :allowed id 0 :ink 0 0 :ink)))))
 
 (defun draw-probe-facts (probe pixels &key (id 0))
   "The facts of PROBE and of what PIXELS, a function of a pixel's x and y that returns its red,
 green, blue and alpha, gives for it: (:probe ID), (:value ID sample channel value) and
 (:allowed ID sample channel low high why). ID names the probe, so the facts of many probes go
-into one query of DRAW-JUDGE-PROGRAM."
-  (cons (list :probe id) (%probe-facts (getf probe :rule) id probe pixels)))
+into one query of DRAW-JUDGE-PROGRAM. A malformed PROBE is a CANVAS-ERROR.
+
+What PIXELS returns is a pixel when its first four values are integers 0-255. The first that is
+none is all that is stated: (:value ID sample :bytes n) and (:allowed ID sample :bytes 4 4
+:four-bytes), N the number of the four that are, SAMPLE its place among the pixels the probe
+reads, a rectangle's row by row. So the program refuses the probe."
+  (unless (and (consp probe) (%proper-list-p probe) (evenp (length probe)))
+    (%refuse-probe probe "a probe is a property list"))
+  (let* ((rule (getf probe :rule))
+         (answers (loop for (x y) in (%probe-points rule probe)
+                        collect (multiple-value-list (funcall pixels x y)))))
+    (flet ((bytes (answer)
+             (loop for nil in *draw-channels* for value in answer count (%draw-byte-p value))))
+      (let ((sample (position-if (lambda (answer) (/= 4 (bytes answer))) answers)))
+        (cons (list :probe id)
+              (if sample
+                  (list (list :value id sample :bytes (bytes (nth sample answers)))
+                        (list :allowed id sample :bytes 4 4 :four-bytes))
+                  (%probe-facts rule id probe answers)))))))
 
 ;;; Verdicts
 
@@ -124,7 +195,8 @@ refused value, in the order of the intervals in FACTS."
 
 (defun judge-draw-probe (probe pixels)
   "-> (values accepted-p refusals): whether PIXELS (see DRAW-PROBE-FACTS) passes PROBE, and
-each value that was refused as (:sample s :channel c :value v :low l :high h :why reason)."
+each value that was refused as (:sample s :channel c :value v :low l :high h :why reason). An
+answer that is no pixel, four integers 0-255, is refused with the reason :FOUR-BYTES."
   (multiple-value-bind (accepted refused) (%judge-facts (draw-probe-facts probe pixels))
     (values (and accepted t) (mapcar #'rest refused))))
 
@@ -133,8 +205,9 @@ each value that was refused as (:sample s :channel c :value v :low l :high h :wh
                                                                      :image image)))
   "Judge a renderer. RENDER is called once a case with the draw list, the width and the height
 of the picture, and answers a function of a pixel's x and y (row 0 is the top) that returns its
-red, green, blue and alpha, integers 0-255. -> the failures, each (:case name :probe probe
-:refusals refusals); NIL means that the renderer conforms. MEASURER and IMAGE as for
+red, green, blue and alpha, integers 0-255; a probe that meets anything else, no alpha say, is
+refused with the reason :FOUR-BYTES (DRAW-PROBE-FACTS). -> the failures, each (:case name :probe
+probe :refusals refusals); NIL means that the renderer conforms. MEASURER and IMAGE as for
 DRAW-CONFORMANCE-CASES."
   (loop for case in cases
         for probes = (getf case :probes)
@@ -180,11 +253,29 @@ DRAW-CONFORMANCE-CASES."
 (defun %blank-char-p (char)
   (member char '(#\Space #\Newline #\Return #\Tab)))
 
+(defun %widest-cluster (measurer string style)
+  "The width of the widest grapheme cluster of STRING, each measured alone. A float is rounded
+up, so that a text engine's own rounding leaves the cluster its room."
+  (let ((width (loop for text in (remove-duplicates
+                                  (loop for cluster across (%text-clusters string)
+                                        when (eq :word (%cluster-kind cluster))
+                                          collect (subseq string (%cluster-start cluster)
+                                                          (%cluster-end cluster)))
+                                  :test #'string=)
+                     maximize (with-text-layout (layout measurer text style)
+                                (text-layout-width layout)))))
+    (cond ((null width) 0)
+          ((floatp width) (ceiling width))
+          (t width))))
+
 (defun %call-with-wrapped-layouts (function measurer string style)
   "Call FUNCTION with the layout of STRING unwrapped, then at half and at a quarter of that
-width. -> the values, widest layout first."
-  (let ((width (with-text-layout (layout measurer string style) (text-layout-width layout))))
-    (loop for wrap in (if (plusp width) (list nil (/ width 2) (/ width 4)) '(nil))
+width, but never narrower than the widest cluster. -> the values, widest layout first."
+  (let ((width (with-text-layout (layout measurer string style) (text-layout-width layout)))
+        (cluster (%widest-cluster measurer string style)))
+    (loop for wrap in (if (plusp width)
+                          (list nil (max (/ width 2) cluster) (max (/ width 4) cluster))
+                          '(nil))
           collect (with-text-layout (layout measurer string style wrap)
                     (funcall function layout)))))
 
@@ -217,7 +308,7 @@ width. -> the values, widest layout first."
   (let ((counts (%call-with-wrapped-layouts (lambda (layout) (length (text-layout-lines layout)))
                                             measurer string style)))
     (unless (apply #'<= counts)
-      (format nil "unwrapped, at half and at a quarter of the width there are ~{~D~^, ~} lines"
+      (format nil "unwrapped and then wrapped narrower and narrower there are ~{~D~^, ~} lines"
               counts))))
 
 (defun %box-outside (layout)
@@ -308,8 +399,10 @@ width. -> the values, widest layout first."
                                             (samples (measurer-conformance-samples)))
   "Check MEASURER on SAMPLES, an alist of name -> string, in STYLE. Only what the measurer
 declares is asked (MEASURER-CAPABILITIES). What is known about a text (its emoji cluster, its
-direction) is known for MEASURER-CONFORMANCE-SAMPLES only. -> the failures, each (:sample name
-:property keyword :detail string); NIL means that the measurer conforms."
+direction) is known for MEASURER-CONFORMANCE-SAMPLES only. A text is wrapped at half and at a
+quarter of its width, but never narrower than its widest grapheme cluster measured alone: what
+a measurer does with less room than one cluster is its own affair. -> the failures, each
+(:sample name :property keyword :detail string); NIL means that the measurer conforms."
   ;; :MAX-LINES would leave text out of the lines by design
   (let ((style (apply #'make-text-style :max-lines nil (%complete-text-style style))))
     (loop for (name . string) in samples

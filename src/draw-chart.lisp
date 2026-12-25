@@ -303,7 +303,11 @@
 ops :series (ops ...) :legend ops :x-ticks ticks :y-ticks ticks), one draw list a series, a tick
 as (value label position). MEASURER places the text, THEME and SCHEME give its font and the
 colours. Every coordinate is a rational. A series' own colour must be #rrggbb: any other is
-INVALID-CHART with the field :SERIES."
+INVALID-CHART with the field :SERIES. What is no chart, no measurer, no theme or no scheme is a
+TYPE-ERROR."
+  (check-type chart chart)
+  (check-type measurer text-measurer)
+  (check-type theme theme)
   (validate-chart chart)
   (let* ((look (%make-chart-look measurer theme scheme))
          (all-series (chart-series chart))

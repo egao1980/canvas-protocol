@@ -25,7 +25,9 @@ for something that is not a list.")
                      (invalid-draw-list-index c) (invalid-draw-list-reason c)))))
 
 (defun %refuse (value control &rest args)
-  (error 'invalid-draw-list :operation value :reason (apply #'format nil control args)))
+  (error 'invalid-draw-list :operation value
+                            :reason (let ((*print-circle* t)) ; VALUE may be circular
+                                      (apply #'format nil control args))))
 
 ;;; Checks of one part. Each answers the part.
 
@@ -67,6 +69,16 @@ for something that is not a list.")
                (loop for (key) on plist by #'cddr always (member key allowed)))
     (%refuse plist "~A takes the keys ~S: ~S" what allowed plist))
   plist)
+
+(defmacro %define-keyed (name (&rest required) (&rest keys) what documentation &body body)
+  "Define the constructor NAME of WHAT with the arguments REQUIRED and KEYS, each key or (key
+default). It takes a &rest list and checks the keys itself: an unknown or an odd one is
+INVALID-DRAW-LIST like every bad argument, where &key would signal a PROGRAM-ERROR."
+  (flet ((keyword-of (key) (intern (string (if (consp key) (first key) key)) :keyword)))
+    `(defun ,name (,@required &rest keys)
+       ,documentation
+       (%check-draw-keys keys ',(mapcar #'keyword-of keys) ,what)
+       (destructuring-bind (&key ,@keys) keys ,@body))))
 
 (defmacro %with-parts ((&rest names) (value parts) &body body)
   "Bind NAMES to the list PARTS of VALUE; another number of parts is refused."
@@ -139,45 +151,43 @@ MAKE-LINEAR-GRADIENT."
 
 ;;; Paints
 
-(defun make-fill-paint (source &key (blur 0))
-  "The paint (:fill SOURCE :blur BLUR) that fills a shape. SOURCE is a colour or a gradient;
-BLUR the standard deviation of a Gaussian, 0 for none."
-  (list :fill (%paint-source source) :blur (%check-size blur "the blur")))
+(%define-keyed make-fill-paint (source) ((blur 0)) "a fill"
+               "The paint (:fill SOURCE :blur BLUR) that fills a shape. SOURCE is a colour or a gradient;
+the key :BLUR the standard deviation of a Gaussian, 0 for none."
+               (list :fill (%paint-source source) :blur (%check-size blur "the blur")))
 
 (defun %dashes (dashes)
   (unless (and (%proper-list-p dashes) (evenp (length dashes)))
     (%refuse dashes "dashes must be NIL or an even number of lengths: ~S" dashes))
   (loop for dash in dashes collect (%check-positive dash "a dash")))
 
-(defun make-stroke-paint (source &key (width 1) (cap :butt) (join :miter) (miter-limit 4) dashes
-                                   (dash-offset 0) (blur 0))
-  "The paint (:stroke SOURCE :width ... :blur ...) that draws a shape's outline, its keys
-always in one order. CAP is :BUTT, :ROUND or :SQUARE; JOIN is :MITER, :ROUND or :BEVEL, and a
-miter longer than MITER-LIMIT times half the width is a bevel. DASHES is NIL or an even number
-of positive reals (on, off, ...), begun at DASH-OFFSET."
-  (list :stroke (%paint-source source)
-        :width (%check-positive width "the stroke's width")
-        :cap (%check-choice cap "the cap" '(:butt :round :square))
-        :join (%check-choice join "the join" '(:miter :round :bevel))
-        :miter-limit (if (and (%theme-real-p miter-limit) (<= 1 miter-limit))
-                         miter-limit
-                         (%refuse miter-limit "the miter limit must be a real not below 1: ~S"
-                                  miter-limit))
-        :dashes (%dashes dashes)
-        :dash-offset (%check-real dash-offset "the dash offset")
-        :blur (%check-size blur "the blur")))
+(%define-keyed make-stroke-paint (source)
+               ((width 1) (cap :butt) (join :miter) (miter-limit 4) dashes (dash-offset 0) (blur 0))
+               "a stroke"
+               "The paint (:stroke SOURCE :width ... :blur ...) that draws a shape's outline, its keys
+always in one order. The keys and their defaults: :WIDTH 1; :CAP :BUTT, :ROUND or :SQUARE;
+:JOIN :MITER, :ROUND or :BEVEL; :MITER-LIMIT 4, a miter longer than that times half the width
+is a bevel; :DASHES NIL or an even number of positive reals (on, off, ...), begun at
+:DASH-OFFSET 0; :BLUR 0."
+               (list :stroke (%paint-source source)
+                     :width (%check-positive width "the stroke's width")
+                     :cap (%check-choice cap "the cap" '(:butt :round :square))
+                     :join (%check-choice join "the join" '(:miter :round :bevel))
+                     :miter-limit (if (and (%theme-real-p miter-limit) (<= 1 miter-limit))
+                                      miter-limit
+                                      (%refuse miter-limit "the miter limit must be a real not below 1: ~S"
+                                               miter-limit))
+                     :dashes (%dashes dashes)
+                     :dash-offset (%check-real dash-offset "the dash offset")
+                     :blur (%check-size blur "the blur")))
 
 (defun ensure-paint (designator)
   "The paint of DESIGNATOR: a paint, its missing keys filled in; a colour or a gradient is a
-fill."
+fill. Of a key given twice the first counts, as in a call."
   (cond ((%headed-p designator :fill)
-         (apply #'make-fill-paint (second designator)
-                (%check-draw-keys (cddr designator) '(:blur) "a fill")))
+         (apply #'make-fill-paint (second designator) (cddr designator)))
         ((%headed-p designator :stroke)
-         (apply #'make-stroke-paint (second designator)
-                (%check-draw-keys (cddr designator)
-                                  '(:width :cap :join :miter-limit :dashes :dash-offset :blur)
-                                  "a stroke")))
+         (apply #'make-stroke-paint (second designator) (cddr designator)))
         (t (make-fill-paint designator))))
 
 (defun %line-paint (designator)
@@ -211,34 +221,35 @@ fill."
   (unless (typep value '(or null string)) (%refuse value "~A must be NIL or a string: ~S" what value))
   (copy-seq value))
 
-(defun make-text-style (&key (families '("sans-serif")) (size 13) (weight 400) (slant :normal)
-                          (color '(:rgba 0 0 0 1)) decoration (align :start) (direction :ltr)
-                          max-lines ellipsis locale line-height)
-  "A text style: a property list with these twelve keys in this order. A changed copy is
-(apply #'make-text-style :size 20 style).
+(%define-keyed make-text-style ()
+               ((families '("sans-serif")) (size 13) (weight 400) (slant :normal) (color '(:rgba 0 0 0 1))
+                decoration (align :start) (direction :ltr) max-lines ellipsis locale line-height)
+               "a text style"
+               "A text style: a property list with these twelve keys in this order. Of a key given twice the
+first counts, so a changed copy is (apply #'make-text-style :size 20 style).
 
-FAMILIES is a string or a list of strings, SIZE a positive real, WEIGHT an integer 1-1000,
-SLANT :NORMAL or :ITALIC, COLOR as for ENSURE-DRAW-COLOR, DECORATION NIL, one or a list of
-:UNDERLINE :OVERLINE :LINE-THROUGH, ALIGN :START :CENTER :END :LEFT :RIGHT or :JUSTIFY,
-DIRECTION :LTR or :RTL, MAX-LINES NIL or a positive integer, ELLIPSIS and LOCALE NIL or a
-string, LINE-HEIGHT NIL or a positive real, a multiple of the size that replaces the
-measurer's own."
-  (unless (typep weight '(integer 1 1000))
-    (%refuse weight "the weight must be an integer from 1 to 1000: ~S" weight))
-  (unless (typep max-lines '(or null (integer 1)))
-    (%refuse max-lines "max-lines must be NIL or a positive integer: ~S" max-lines))
-  (list :families (%style-families families)
-        :size (%check-positive size "the size")
-        :weight weight
-        :slant (%check-choice slant "the slant" '(:normal :italic))
-        :color (ensure-draw-color color)
-        :decoration (%style-decoration decoration)
-        :align (%check-choice align "the alignment" '(:start :center :end :left :right :justify))
-        :direction (%check-choice direction "the direction" '(:ltr :rtl))
-        :max-lines max-lines
-        :ellipsis (%optional-string ellipsis "the ellipsis")
-        :locale (%optional-string locale "the locale")
-        :line-height (and line-height (%check-positive line-height "the line height"))))
+:FAMILIES is a string or a list of strings (\"sans-serif\"), :SIZE a positive real (13), :WEIGHT
+an integer 1-1000 (400), :SLANT :NORMAL or :ITALIC, :COLOR as for ENSURE-DRAW-COLOR (black),
+:DECORATION NIL, one or a list of :UNDERLINE :OVERLINE :LINE-THROUGH, :ALIGN :START, :CENTER,
+:END, :LEFT, :RIGHT or :JUSTIFY, :DIRECTION :LTR or :RTL, :MAX-LINES NIL or a positive integer,
+:ELLIPSIS and :LOCALE NIL or a string. :LINE-HEIGHT is NIL for the measurer's own or a positive
+real, the height of a line as a multiple of the size and not a length: 2 at the size 10 is 20."
+               (unless (typep weight '(integer 1 1000))
+                 (%refuse weight "the weight must be an integer from 1 to 1000: ~S" weight))
+               (unless (typep max-lines '(or null (integer 1)))
+                 (%refuse max-lines "max-lines must be NIL or a positive integer: ~S" max-lines))
+               (list :families (%style-families families)
+                     :size (%check-positive size "the size")
+                     :weight weight
+                     :slant (%check-choice slant "the slant" '(:normal :italic))
+                     :color (ensure-draw-color color)
+                     :decoration (%style-decoration decoration)
+                     :align (%check-choice align "the alignment" '(:start :center :end :left :right :justify))
+                     :direction (%check-choice direction "the direction" '(:ltr :rtl))
+                     :max-lines max-lines
+                     :ellipsis (%optional-string ellipsis "the ellipsis")
+                     :locale (%optional-string locale "the locale")
+                     :line-height (and line-height (%check-positive line-height "the line height"))))
 
 (defun %complete-text-style (style)
   "STYLE, a property list with some of the keys, with the others filled in."
@@ -338,30 +349,30 @@ a fill is refused."
   (%check-reals "a coordinate" x0 y0 x1 y1)
   (list :line x0 y0 x1 y1 (%line-paint paint)))
 
-(defun draw-path (segments paint &key (fill-rule :nonzero))
-  "The operation (:path SEGMENTS RULE PAINT). SEGMENTS (PATH-MOVE and the others) start with a
-move; FILL-RULE is :NONZERO or :EVENODD. A fill closes every open part."
-  (list :path (%path-segments segments) (%fill-rule fill-rule) (ensure-paint paint)))
+(%define-keyed draw-path (segments paint) ((fill-rule :nonzero)) "a path"
+               "The operation (:path SEGMENTS RULE PAINT). SEGMENTS (PATH-MOVE and the others) start with a
+move; the key :FILL-RULE is :NONZERO, the default, or :EVENODD. A fill closes every open part."
+               (list :path (%path-segments segments) (%fill-rule fill-rule) (ensure-paint paint)))
 
-(defun draw-text (string x y style &key width)
-  "The operation (:text STRING X Y STYLE WIDTH): (X, Y) is the top left of the layout box,
-STYLE a text style or some of its keys, WIDTH the wrap width or NIL."
-  (unless (stringp string) (%refuse string "a text must be a string: ~S" string))
-  (%check-reals "a coordinate" x y)
-  (list :text (copy-seq string) x y (%complete-text-style style)
-        (and width (%check-positive width "the wrap width"))))
+(%define-keyed draw-text (string x y style) (width) "a text"
+               "The operation (:text STRING X Y STYLE WIDTH): (X, Y) is the top left of the layout box,
+STYLE a text style or some of its keys, the key :WIDTH the wrap width or NIL."
+               (unless (stringp string) (%refuse string "a text must be a string: ~S" string))
+               (%check-reals "a coordinate" x y)
+               (list :text (copy-seq string) x y (%complete-text-style style)
+                     (and width (%check-positive width "the wrap width"))))
 
-(defun draw-image (source x y width height &key source-rect)
-  "The operation (:image SOURCE X Y WIDTH HEIGHT SOURCE-RECT). SOURCE is the renderer's own
-object, anything but NIL; SOURCE-RECT is (x y width height) in the source's pixels, or NIL for
-all of it."
-  (unless source (%refuse source "an image needs a source"))
-  (%check-box x y width height)
-  (when source-rect
-    (unless (and (%proper-list-p source-rect) (= 4 (length source-rect)))
-      (%refuse source-rect "a source rectangle is (x y width height): ~S" source-rect))
-    (apply #'%check-box source-rect))
-  (list :image source x y width height (copy-list source-rect)))
+(%define-keyed draw-image (source x y width height) (source-rect) "an image"
+               "The operation (:image SOURCE X Y WIDTH HEIGHT SOURCE-RECT). SOURCE is the renderer's own
+object, anything but NIL, and never copied; the key :SOURCE-RECT is (x y width height) in the
+source's pixels, or NIL for all of it."
+               (unless source (%refuse source "an image needs a source"))
+               (%check-box x y width height)
+               (when source-rect
+                 (unless (and (%proper-list-p source-rect) (= 4 (length source-rect)))
+                   (%refuse source-rect "a source rectangle is (x y width height): ~S" source-rect))
+                 (apply #'%check-box source-rect))
+               (list :image source x y width height (copy-list source-rect)))
 
 ;;; Operations: the state
 
@@ -404,9 +415,9 @@ DRAW-ROUNDED-RECT."
   (%check-box x y width height)
   (list :clip-rounded-rect x y width height (%corner-radii radii)))
 
-(defun draw-clip-path (segments &key (fill-rule :nonzero))
-  "The operation (:clip-path SEGMENTS RULE); the arguments as for DRAW-PATH."
-  (list :clip-path (%path-segments segments) (%fill-rule fill-rule)))
+(%define-keyed draw-clip-path (segments) ((fill-rule :nonzero)) "a clip path"
+               "The operation (:clip-path SEGMENTS RULE); the arguments as for DRAW-PATH."
+               (list :clip-path (%path-segments segments) (%fill-rule fill-rule)))
 
 (defun draw-layer (opacity)
   "The operation (:layer OPACITY): what follows, up to the matching restore, is drawn as one
@@ -422,10 +433,13 @@ specialises this: the public constructors and VALIDATE-DRAW-LIST are the interfa
     (declare (ignore parts))
     (%refuse kind "unknown operation ~S" kind)))
 
+(defvar *draw-operation-kinds* '() "The kind of every operation, from %DEFINE-REBUILD.")
+
 (defmacro %define-rebuild (kind (&rest names) form)
   "KIND's operation has the parts NAMES, and FORM calls its constructor with them."
-  `(defmethod %rebuild ((kind (eql ,kind)) parts)
-     (%with-parts ,names (kind parts) ,form)))
+  `(progn (pushnew ,kind *draw-operation-kinds*)
+     (defmethod %rebuild ((kind (eql ,kind)) parts)
+       (%with-parts ,names (kind parts) ,form))))
 
 (%define-rebuild :rect (x y w h paint) (draw-rect x y w h paint))
 (%define-rebuild :rounded-rect (x y w h radii paint) (draw-rounded-rect x y w h radii paint))
@@ -463,28 +477,36 @@ specialises this: the public constructors and VALIDATE-DRAW-LIST are the interfa
                            (append (rest shape) (list (make-fill-paint '(:rgba 0 0 0 1))))
                            (rest shape))))))
 
-(defun draw-shadow (shape color &key (blur 0) (dx 0) (dy 0))
-  "The operation (:shadow SHAPE COLOR BLUR DX DY): SHAPE filled with COLOR, blurred by a
-Gaussian of standard deviation BLUR and moved by (DX, DY). SHAPE is a rect, rounded-rect, oval
-or path operation, stored without its paint (it may come without one)."
-  (let ((shape (%shadow-shape shape))
-        (color (ensure-draw-color color)))
-    (%check-size blur "the blur")
-    (%check-reals "the offset" dx dy)
-    (list :shadow shape color blur dx dy)))
+(%define-keyed draw-shadow (shape color) ((blur 0) (dx 0) (dy 0)) "a shadow"
+               "The operation (:shadow SHAPE COLOR BLUR DX DY): SHAPE filled with COLOR, blurred by a
+Gaussian of standard deviation :BLUR and moved by (:DX, :DY), keys that are 0 by default. SHAPE
+is a rect, rounded-rect, oval or path operation, stored without its paint (it may come without
+one)."
+               (let ((shape (%shadow-shape shape))
+                     (color (ensure-draw-color color)))
+                 (%check-size blur "the blur")
+                 (%check-reals "the offset" dx dy)
+                 (list :shadow shape color blur dx dy)))
 
 ;;; Draw lists
 
 (defun %check-operation (operation index)
-  "OPERATION in its canonical form, else INVALID-DRAW-LIST with INDEX and all of OPERATION."
-  (flet ((refuse (reason)
-           (error 'invalid-draw-list :index index :operation operation :reason reason)))
+  "OPERATION when it is in its canonical form, else INVALID-DRAW-LIST with INDEX and all of it."
+  (flet ((refuse (control &rest args)
+           (error 'invalid-draw-list :index index :operation operation
+                                     :reason (let ((*print-circle* t))
+                                               (apply #'format nil control args)))))
     (unless (and (consp operation) (%proper-list-p operation) (keywordp (first operation)))
-      (refuse (format nil "an operation is a list that starts with a keyword: ~S" operation)))
+      (refuse "an operation is a list that starts with a keyword: ~S" operation))
     (let ((canonical (handler-case (%rebuild (first operation) (rest operation))
-                       (invalid-draw-list (c) (refuse (invalid-draw-list-reason c))))))
+                       (invalid-draw-list (c) (refuse "~A" (invalid-draw-list-reason c))))))
       (unless (equal operation canonical)
-        (refuse (format nil "not the form its constructor gives: ~S, not ~S" canonical operation))))))
+        (refuse "not the form its constructor gives: ~S, not ~S" canonical operation))
+      operation)))
+
+(defun %copy-operations (operations)
+  "OPERATIONS, each a valid one, in conses of their own; an image's source is not copied."
+  (loop for (kind . parts) in operations collect (%rebuild kind parts)))
 
 (defun validate-draw-list (draw-list)
   "DRAW-LIST when it is valid, else INVALID-DRAW-LIST. It is valid when every operation is
@@ -509,19 +531,22 @@ index of the last one opened."
                                 :reason "it is never restored")))
   draw-list)
 
-(defun %flatten-operations (items)
+(defun %flatten-operations (items &optional inside)
   "The operations in ITEMS, in order. NIL is dropped; what is neither an operation nor a list
-is kept, for VALIDATE-DRAW-LIST to refuse at its index."
-  (loop for item in items
-        append (cond ((null item) '())
-                     ((or (atom item) (keywordp (first item)) (not (%proper-list-p item)))
-                      (list item))
-                     (t (%flatten-operations item)))))
+is kept, for VALIDATE-DRAW-LIST to refuse at its index, and so is a list that holds itself:
+INSIDE has the lists that ITEMS is in."
+  (let ((inside (cons items inside)))
+    (loop for item in items
+          append (cond ((null item) '())
+                       ((or (atom item) (keywordp (first item)) (not (%proper-list-p item))
+                            (member item inside :test #'eq))
+                        (list item))
+                       (t (%flatten-operations item inside))))))
 
 (defun make-draw-list (&rest items)
   "One flat, validated draw list of ITEMS: operations and lists of them, nested to any depth.
-NIL is dropped."
-  (validate-draw-list (%flatten-operations items)))
+NIL is dropped. The list is fresh and shares nothing with ITEMS but the sources of images."
+  (%copy-operations (validate-draw-list (%flatten-operations items))))
 
 ;;; Reading one operation
 
@@ -530,9 +555,9 @@ NIL is dropped."
   (case (first operation)
     ((:rect :rounded-rect :oval :line :path) (first (last operation)))))
 
-(defun draw-operation-features (operation)
-  "What a renderer must know to draw OPERATION: its kind, then those of :LINEAR-GRADIENT,
-:RADIAL-GRADIENT, :DASHES and :BLUR that it uses."
+(defparameter *draw-paint-features* '(:linear-gradient :radial-gradient :dashes :blur))
+
+(defun %operation-features (operation)
   (let* ((kind (first operation))
          (paint (%operation-paint operation))
          (source (first (second paint)))
@@ -541,3 +566,9 @@ NIL is dropped."
             (when (member source '(:linear-gradient :radial-gradient)) (list source))
             (when (getf (cddr paint) :dashes) (list :dashes))
             (when (plusp blur) (list :blur)))))
+
+(defun draw-operation-features (operation)
+  "What a renderer must know to draw OPERATION: its kind, then those of :LINEAR-GRADIENT,
+:RADIAL-GRADIENT, :DASHES and :BLUR that it uses. A shadow's shape is not named here, but
+RESOLVE-DRAW-LIST looks at it. What is no valid operation is INVALID-DRAW-LIST."
+  (%operation-features (%check-operation operation nil)))

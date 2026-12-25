@@ -36,7 +36,8 @@
   (list :rule :between :at (list x y) :from (%rgb-of from) :to (%rgb-of to)))
 
 (defun %ordered (channel direction &rest points)
-  (list :rule :ordered :points points :channel channel :direction direction))
+  ;; POINTS are literals: a case is fresh, so its reader may change it
+  (list :rule :ordered :points (mapcar #'copy-list points) :channel channel :direction direction))
 
 (defun %ink (expect x y width height)
   (list :rule :ink :rect (list x y width height) :background (%rgb-of (%white)) :expect expect))
@@ -315,10 +316,10 @@ its bounds, in a picture WIDTH by HEIGHT."
 
 (defun draw-conformance-cases (&key (measurer (make-fixed-measurer)) (image #'identity))
   "The 41 conformance cases of a renderer, each a property list (:name keyword :width w
-:height h :draw-list operations :probes probes). MEASURER is the renderer's own: the text cases
-put their probes where it says the text is. IMAGE turns the description of a source image,
-(:width 4 :height 4 :pixels ((r g b a) ...)) with rows from the top, into the renderer's own
-source."
+:height h :draw-list operations :probes probes), fresh on every call. MEASURER is the
+renderer's own: the text cases put their probes where it says the text is. IMAGE turns the
+description of a source image, (:width 4 :height 4 :pixels ((r g b a) ...)) with rows from the
+top, into the renderer's own source."
   (append (%shape-cases) (%stroke-cases) (%path-cases) (%transform-cases) (%clip-cases)
           (%opacity-cases) (%gradient-cases) (%blur-cases) (%text-cases measurer)
           (%image-cases image)))
