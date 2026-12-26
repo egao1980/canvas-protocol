@@ -9,6 +9,12 @@
 (defparameter +theme-format+ "canvas-theme")
 (defparameter +theme-format-version+ 1)
 
+(defparameter +theme-name-limit+ 64
+  "The most characters a name in a document may have: names become keywords, for good.")
+
+;; Named, so a caller's *JSON-BACKEND* cannot change what a theme is written or read as.
+(defparameter *theme-json-backend* (json-backend-jzon:make-jzon-backend))
+
 ;;; Writing
 
 (defun %theme-name-text-p (text)
@@ -18,8 +24,10 @@
 
 (defun %name-document (name)
   (let ((text (string-downcase name)))
-    (unless (and (%theme-name-text-p text) (string= (string-upcase text) name))
-      (%theme-error "the name ~S cannot be written: letters, digits and hyphens only" name))
+    (unless (and (%theme-name-text-p text) (string= (string-upcase text) name)
+                 (<= (length text) +theme-name-limit+))
+      (%theme-error "the name ~S cannot be written: letters, digits and hyphens only, at most ~D"
+                    name +theme-name-limit+))
     text))
 
 (defun %number-document (number)
@@ -70,7 +78,8 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
 
 (defun theme-json (theme)
   "THEME-DOCUMENT as compact JSON text; the same theme always gives the same text."
-  (stack-json:encode (theme-document theme)))
+  (let ((stack-json:*json-backend* *theme-json-backend*))
+    (stack-json:encode (theme-document theme))))
 
 ;;; Reading
 
@@ -87,9 +96,6 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
   (unless (and (vectorp array) (not (stringp array)))
     (%theme-error "~A must be a JSON array" what))
   (coerce array 'list))
-
-(defparameter +theme-name-limit+ 64
-  "The most characters a name in a document may have: names become keywords, for good.")
 
 (defun %read-name (text)
   "The keyword for TEXT, which is checked before it is interned."
@@ -151,7 +157,7 @@ is one of TYPE."
     (flet ((value (scheme)
              (let ((value (%read-kind-value kind (%member object scheme))))
                (unless (%kind-value-p kind value)
-                 (%theme-error "token ~S: not a ~(~A~): ~S" name kind value))
+                 (%theme-error "token ~S: not a value of kind ~S: ~S" name kind value))
                value)))
       (make-theme-token name kind (value "light") (value "dark")))))
 
@@ -159,10 +165,13 @@ is one of TYPE."
   "The THEME that SOURCE (as json-protocol:decode takes it) describes, numbers exact. A
 document that is not a theme of format canvas-theme, version 1, signals
 CANVAS-THEME-ERROR; malformed JSON signals json-protocol's condition."
-  (let ((document (stack-json:decode source)))
+  (let ((document (let ((stack-json:*json-backend* *theme-json-backend*))
+                    (stack-json:decode source))))
     (unless (equal (%member document "format") +theme-format+)
       (%theme-error "not a ~A document: format ~S" +theme-format+ (%member document "format")))
-    (unless (eql (%member document "version") +theme-format-version+)
+    (unless (let ((version (%member document "version")))
+              ;; JSON has one kind of number: 1.0 is 1
+              (and (realp version) (= version +theme-format-version+)))
       (%theme-error "version ~S of the format is not read here, only ~D"
                     (%member document "version") +theme-format-version+))
     (flet ((rows (name)

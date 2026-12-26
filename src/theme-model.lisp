@@ -18,7 +18,9 @@
    (components :initarg :components :reader %theme-components
                :documentation "The components of the facts, in first-appearance order.")
    (program :initarg :program :reader %theme-program
-            :documentation "The logic-protocol program that decides which token applies."))
+            :documentation "The logic-protocol program that decides which token applies.")
+   (sheet :initform nil :accessor %theme-sheet
+          :documentation "What THEME-STYLESHEET keeps: NIL or (canvas.css octets sha256)."))
   (:documentation "Design tokens and the facts that give them to components (MAKE-THEME,
 DERIVE-THEME). Immutable: the readers return fresh lists. As *CANVAS-THEME* it is served
 as canvas.css."))
@@ -66,6 +68,11 @@ rule added to it changes THEME, so add yours to a LOGIC-PROTOCOL:COPY-PROGRAM of
   "What a style fact is about: its component, variant, state and property."
   (subseq fact 0 4))
 
+(defun %theme-tokens-p (object)
+  (or (null object) (%list-of-p object (lambda (token) (typep token 'theme-token)))))
+
+(deftype %theme-token-list () '(satisfies %theme-tokens-p))
+
 (defun %check-token-names (tokens)
   (let ((twice (%first-duplicate tokens :key #'theme-token-name)))
     (when twice (%theme-error "two tokens are named ~S" (theme-token-name twice)))))
@@ -89,6 +96,8 @@ rule added to it changes THEME, so add yours to a LOGIC-PROTOCOL:COPY-PROGRAM of
   (dolist (mask masks)
     (unless (%keywords-p mask 2)
       (%theme-error "a mask is a list of two states: ~S" mask))
+    (when (member :normal mask)
+      (%theme-error "mask ~S names :NORMAL, which is always active" mask))
     (dolist (state mask)
       (unless (member state states)
         (%theme-error "mask ~S names state ~S, which the theme does not have" mask state)))))
@@ -105,10 +114,10 @@ rule added to it changes THEME, so add yours to a LOGIC-PROTOCOL:COPY-PROGRAM of
   "A THEME of TOKENS (THEME-TOKENs), STATES (weakest first), MASKS and STYLES (see the
 readers). CANVAS-THEME-ERROR for two tokens of one name, states that do not begin with
 :NORMAL or repeat one, a mask or fact that is malformed or names a state the theme
-lacks, a fact that names a token it lacks, and two facts for one component, variant,
-state and property."
+lacks, a mask that names :NORMAL, a fact that names a token it lacks, and two facts for
+one component, variant, state and property."
   (check-type name keyword)
-  (dolist (token tokens) (check-type token theme-token))
+  (check-type tokens %theme-token-list)
   (%check-token-names tokens)
   (%check-states states)
   (%check-masks masks states)
@@ -169,8 +178,8 @@ of the same name in place, or goes last; a fact of STYLES does the same by compo
 variant, state and property. States and masks are BASE's. CANVAS-THEME-ERROR when a
 token would change its kind, when TOKENS or STYLES themselves hold two of one name or
 key, and as MAKE-THEME."
+  (check-type tokens %theme-token-list)
   (dolist (token tokens)
-    (check-type token theme-token)
     (let ((old (find-theme-token base (theme-token-name token))))
       (when (and old (not (eq (theme-token-kind old) (theme-token-kind token))))
         (%theme-error "token ~S is a ~S and cannot become a ~S" (theme-token-name token)

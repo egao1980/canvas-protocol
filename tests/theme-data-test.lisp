@@ -172,7 +172,7 @@ the comment before the chart rules."
       (ok (string= "#010203" (theme-css-value th :a)))
       (ok (string= "rgba(1, 2, 3, 0.25)" (theme-css-value th :b)))
       (ok (string= "#000000" (theme-css-value th :b :scheme :dark)))
-      (ok (string= "0" (theme-css-value th :c)))
+      (ok (string= "0px" (theme-css-value th :c)))
       (ok (string= "2.5px" (theme-css-value th :d)))
       (ok (string= "4px" (theme-css-value th :e)))
       (ok (string= "1px 2px 3px 4px" (theme-css-value th :f)))
@@ -232,6 +232,9 @@ the comment before the chart rules."
 (defparameter *look-changes*
   '(("input:not([type=\"checkbox\"]):not([type=\"radio\"]):hover, select:hover, textarea:hover {"
      . "input:not([type=\"checkbox\"]):not([type=\"radio\"]):hover:where(:enabled), select:hover:where(:enabled), textarea:hover:where(:enabled) {")
+    ;; #54: a length of zero has its unit; the computed value is the same
+    ("{ border: 0; border-radius: 0; padding: 0; }"
+     . "{ border: 0px; border-radius: 0px; padding: 0; }")
     ("
 button:hover {" . "
 button:hover:where(:enabled) {")

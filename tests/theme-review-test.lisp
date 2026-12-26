@@ -215,7 +215,6 @@
     (ok (string= json (theme-json (parse-theme-json json))))))
 
 (deftest theme-review-rounded-number
-  (ok (string= "0" (%css-of :length 1/30000000)) "a length that rounds to zero has no unit")
   (ok (contains "\"light\":0.333333," (theme-json (%one-token :number 1/3)))))
 
 (deftest theme-review-magnitude
@@ -256,8 +255,8 @@
 (deftest theme-review-long-names
   (let ((json (theme-json (make-theme :name :nn
                                       :tokens (list (make-theme-token :zz :length 1))
-                                      :states '(:normal :ss)
-                                      :masks '((:ss :normal))
+                                      :states '(:normal :ss :tt)
+                                      :masks '((:ss :tt))
                                       :styles '((:cc :base :ss :pp :zz)))))
         (longest (make-string 64 :initial-element #\q)))
     (loop for (old . letter) in '(("nn" . #\j) ("zz" . #\k) ("ss" . #\v) ("cc" . #\w) ("pp" . #\y))
@@ -270,3 +269,87 @@
     (ok (string-equal longest
                       (theme-name (parse-theme-json (%replace-all json "\"nn\"" (format nil "~S" longest)))))
         "64 characters are read")))
+
+;;; 8. 0.15.0 (canvas-protocol#54): what the review left over
+
+(defun %theme-message (thunk)
+  "The report of the CANVAS-THEME-ERROR that THUNK signals, or NIL."
+  (handler-case (progn (setf *review-sink* (funcall thunk)) nil)
+    (canvas-theme-error (c) (princ-to-string c))))
+
+(defun %long-name (length)
+  (intern (make-string length :initial-element #\Q) :keyword))
+
+(deftest theme-writes-what-it-reads
+  (dolist (theme (list (make-theme :name (%long-name 65))
+                       (make-theme :tokens (list (make-theme-token (%long-name 65) :length 1)))
+                       (make-theme :states (list :normal (%long-name 65)))))
+    (ok (%theme-message (lambda () (theme-json theme)))
+        "a name too long to be read again is not written"))
+  (ok (parse-theme-json (theme-json (make-theme :name (%long-name 64))))))
+
+(deftest theme-json-backend-is-the-themes-own
+  ;; as for the logic backend: a caller's choice changes no theme
+  (let ((text (theme-json *default-theme*))
+        (stack-json:*json-backend* (make-instance 'standard-object)))
+    (ok (string= text (theme-json *default-theme*)))
+    (ok (string= text (theme-json (parse-theme-json text))))))
+
+(deftest theme-json-version-number
+  (let ((text (theme-json (make-theme))))
+    (flet ((version (number)
+             (%replace-all text "\"version\":1" (s+ "\"version\":" number))))
+      (ok (typep (parse-theme-json (version "1.0")) 'theme) "1.0 is the number 1")
+      (ok (typep (parse-theme-json (version "1e0")) 'theme))
+      (dolist (other '("1.5" "2" "\"1\"" "null" "[1]"))
+        (ok (%theme-message (lambda () (parse-theme-json (version other)))) other)))))
+
+(deftest theme-sheet-is-built-once
+  ;; a theme is immutable, so its sheet and the sum are kept
+  (let* ((theme (derive-theme *default-theme*
+                              :tokens (list (make-theme-token :radius :length 3))))
+         (*canvas-theme* theme)
+         (sheet (theme-stylesheet theme)))
+    (ok (eq sheet (theme-stylesheet theme)))
+    (ok (eq sheet (asset-octets "canvas.css")) "not copied, as ASSET-OCTETS says")
+    (ok (eq (asset-sha256 "canvas.css") (asset-sha256 "canvas.css")))
+    (ok (string= (sha256-hex sheet) (asset-sha256 "canvas.css")))
+    (let ((copy (asset-bytes "canvas.css")))
+      (ok (not (eq copy sheet)) "ASSET-BYTES copies")
+      (fill copy 0)
+      (ok (string= (sha256-hex (asset-bytes "canvas.css")) (asset-sha256 "canvas.css"))))))
+
+(deftest theme-normal-is-never-masked
+  ;; :NORMAL is always active
+  (dolist (mask '((:on :normal) (:normal :on)))
+    (ok (%theme-message (lambda () (make-theme :states '(:normal :on) :masks (list mask))))
+        (format nil "~S" mask))))
+
+(deftest theme-tokens-store-value
+  ;; STORE-VALUE replaces the argument
+  (let ((good (list (make-theme-token :ink :length 1))))
+    (flet ((stored (function)
+             (handler-bind ((type-error (lambda (c) (store-value good c))))
+               (mapcar #'theme-token-name (theme-tokens (funcall function (list 42)))))))
+      (ok (equal '(:ink) (stored (lambda (tokens) (make-theme :tokens tokens)))))
+      (ok (equal '(:ink) (stored (lambda (tokens) (derive-theme (make-theme) :tokens tokens))))))
+    (ok (signals (setf *review-sink* (make-theme :tokens 42)) 'type-error))))
+
+(deftest theme-error-texts
+  (let ((json (theme-json (make-theme :tokens (list (make-theme-token :pad :insets '(1 2 3 4)))))))
+    (ok (string= "Canvas error: token :PAD: not a value of kind :INSETS: (1 2 3)"
+                 (%theme-message
+                  (lambda () (parse-theme-json (%replace-all json "[1,2,3,4]" "[1,2,3]")))))))
+  (let* ((*print-pretty* t)
+         (*print-right-margin* 40)
+         (text (%theme-message
+                (lambda ()
+                  (make-theme :styles '((:component-of-a-long-name :variant-of-a-long-name
+                                         :state-of-a-long-name :property-of-a-long-name)))))))
+    (ok (and text (null (find #\Newline text))) "a list in a report is on one line")))
+
+(deftest theme-zero-length-has-a-unit
+  ;; calc(100% - var(--arrow-inset)) is no valid CSS with a bare 0
+  (dolist (zero (list 0 0.0 1/30000000))
+    (ok (string= "0px" (%css-of :length zero)))
+    (ok (string= "0 1px" (%css-of :insets (list zero 1 zero 1))))))
