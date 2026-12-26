@@ -12,9 +12,6 @@
 (defparameter +theme-name-limit+ 64
   "The most characters a name in a document may have: names become keywords, for good.")
 
-;; Named, so a caller's *JSON-BACKEND* cannot change what a theme is written or read as.
-(defparameter *theme-json-backend* (json-backend-jzon:make-jzon-backend))
-
 ;;; Writing
 
 (defun %theme-name-text-p (text)
@@ -78,7 +75,7 @@ name that is not letters, digits and hyphens signals CANVAS-THEME-ERROR."
 
 (defun theme-json (theme)
   "THEME-DOCUMENT as compact JSON text; the same theme always gives the same text."
-  (let ((stack-json:*json-backend* *theme-json-backend*))
+  (let ((stack-json:*json-backend* nil))
     (stack-json:encode (theme-document theme))))
 
 ;;; Reading
@@ -165,7 +162,7 @@ is one of TYPE."
   "The THEME that SOURCE (as json-protocol:decode takes it) describes, numbers exact. A
 document that is not a theme of format canvas-theme, version 1, signals
 CANVAS-THEME-ERROR; malformed JSON signals json-protocol's condition."
-  (let ((document (let ((stack-json:*json-backend* *theme-json-backend*))
+  (let ((document (let ((stack-json:*json-backend* nil))
                     (stack-json:decode source))))
     (unless (equal (%member document "format") +theme-format+)
       (%theme-error "not a ~A document: format ~S" +theme-format+ (%member document "format")))
