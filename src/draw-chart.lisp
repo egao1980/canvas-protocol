@@ -119,6 +119,15 @@
 
 ;;; Marks
 
+(defun %hex-color (text)
+  "The draw colour of #RRGGBB."
+  (ensure-draw-color (parse-theme-color text)))
+
+(defun %faint (color)
+  "COLOR for the inside of a shape: a quarter opaque."
+  (destructuring-bind (red green blue) (%rgb-of color)
+    (make-draw-color red green blue 1/4)))
+
 (defun %series-colors (all-series scheme)
   "One draw colour a series: its own, else the palette's in series order."
   (loop with palette = (if (eq scheme :dark) *chart-palette-dark* *chart-palette*)
@@ -126,8 +135,7 @@
         for index from 0
         for own = (series-color series)
         collect (handler-case
-                    (ensure-draw-color
-                     (parse-theme-color (or own (nth (mod index (length palette)) palette))))
+                    (%hex-color (or own (nth (mod index (length palette)) palette)))
                   (canvas-theme-error ()
                     (%invalid :series "series ~S: a draw list needs a #rrggbb colour, not ~S"
                               (series-name series) own)))))
@@ -157,8 +165,7 @@
        (let ((edge (append (list (list (first (first points)) base)) points
                            (list (list (first (first (last points))) base)))))
          (list (draw-path (append (%polyline edge) (list (path-close)))
-                          (destructuring-bind (red green blue) (%rgb-of color)
-                            (make-draw-color red green blue 1/4))))))
+                          (%faint color)))))
      (when linep
        (list (draw-path (%polyline (if (eq mark :step) (%step-points points) points))
                         (make-stroke-paint color :width 2 :cap :round :join :round))))
@@ -175,10 +182,9 @@
         (loop for (x y) in points collect (%dot x y 4 color))
         (%line-operations series mark points (%axis-position y-axis (%axis-base y-axis)) color))))
 
-(defun %bar (left right value y-axis color)
-  "The rectangle from the base to VALUE."
-  (let* ((base (%axis-base y-axis))
-         (value (%rat value))
+(defun %bar (left right value y-axis color &optional (base (%axis-base y-axis)))
+  "The rectangle from BASE to VALUE."
+  (let* ((value (%rat value))
          (top (%axis-position y-axis (max value base)))
          (bottom (%axis-position y-axis (min value base))))
     (draw-rect left top (- right left) (- bottom top) color)))
@@ -214,27 +220,98 @@
 (defmethod %chart-plot ((kind (eql :scatter)) chart colors left right bottom top)
   (%point-plot kind chart colors left right bottom top))
 
+(defun %band-axis (categories p0 p1)
+  "-> (values axis band start): an axis with a band a category from P0 to P1, the length of a
+band, and the function from a category to where its band starts."
+  (let* ((band (/ (- p1 p0) (max 1 (length categories))))
+         (starts (make-hash-table :test #'equal)))
+    (loop for category in categories
+          for start from p0 by band
+          do (setf (gethash category starts) start))
+    (values (%make-chart-axis :band 0 1 p0 p1
+                              (loop for category in categories
+                                    collect (list category category
+                                                  (+ (gethash category starts) (/ band 2)))))
+            band
+            (lambda (category) (gethash category starts)))))
+
 (defmethod %chart-plot ((kind (eql :bar)) chart colors left right bottom top)
   (let* ((all-series (chart-series chart))
-         (items (loop for series in all-series append (%series-items series)))
-         (categories (remove-duplicates (mapcar #'car items) :test #'string= :from-end t))
          (y (chart-y-axis chart))
-         (y-axis (%chart-axis y (axis-scale y) (%y-values y (mapcar #'cdr items)) bottom top))
-         ;; a band a category; the bars share its inner four fifths
-         (band (/ (- right left) (max 1 (length categories))))
-         (share (/ (* 4/5 band) (length all-series))))
-    (values (%make-chart-axis :band 0 1 left right
-                              (loop for category in categories
-                                    for middle from 1/2
-                                    collect (list category category (+ left (* middle band)))))
-            y-axis
-            (loop for series in all-series
-                  for color in colors
-                  for index from 0
-                  collect (loop for (category . value) in (%series-items series)
-                                for number = (position category categories :test #'string=)
-                                for start = (+ left (* (+ number 1/10) band) (* index share))
-                                collect (%bar start (+ start share) value y-axis color))))))
+         (y-axis (%chart-axis y (axis-scale y)
+                              (%y-values y (%axis-values kind all-series :y)) bottom top)))
+    (multiple-value-bind (x-axis band start) (%band-axis (chart-categories chart) left right)
+      ;; the bars of a category share the inner four fifths of its band
+      (let ((share (/ (* 4/5 band) (length all-series))))
+        (values x-axis y-axis
+                (loop for series in all-series
+                      for color in colors
+                      for inset from (/ band 10) by share
+                      collect (loop for (category . value) in (%series-items series)
+                                    for x = (+ (funcall start category) inset)
+                                    collect (%bar x (+ x share) value y-axis color))))))))
+
+(defmethod %chart-plot ((kind (eql :stacked-bar)) chart colors left right bottom top)
+  (let* ((stacks (chart-stacks chart))
+         (y-axis (%chart-axis (chart-y-axis chart) :linear
+                              (cons 0 (loop for stack in stacks append (mapcar #'third stack)))
+                              bottom top)))
+    (multiple-value-bind (x-axis band start) (%band-axis (chart-categories chart) left right)
+      (values x-axis y-axis
+              (loop for stack in stacks
+                    for color in colors
+                    collect (loop for (category from to) in stack
+                                  for x = (+ (funcall start category) (/ band 10))
+                                  collect (%bar x (+ x (* 4/5 band)) to y-axis color from)))))))
+
+(defun %box-operations (summary x width y-axis color)
+  "The box of SUMMARY (BOX-SUMMARY) from X, WIDTH wide: whiskers with caps, box, median, outliers."
+  (destructuring-bind (&key low q1 median q3 high outliers) summary
+    (flet ((y (value) (%axis-position y-axis value))
+           (across (inset y thickness)
+             (draw-line (+ x inset) y (- (+ x width) inset) y
+                        (make-stroke-paint color :width thickness))))
+      (let ((middle (+ x (/ width 2)))
+            (cap (/ width 4)))
+        (append (list (draw-line middle (y low) middle (y q1) color)
+                      (across cap (y low) 1)
+                      (draw-line middle (y q3) middle (y high) color)
+                      (across cap (y high) 1)
+                      (draw-rect x (y q3) width (- (y q1) (y q3)) (%faint color))
+                      (draw-rect x (y q3) width (- (y q1) (y q3))
+                                 (make-stroke-paint color :width 1))
+                      (across 0 (y median) 2))
+                (loop for value in outliers collect (%dot middle (y value) 3 color)))))))
+
+(defmethod %chart-plot ((kind (eql :box)) chart colors left right bottom top)
+  (let* ((all-series (chart-series chart))
+         (y (chart-y-axis chart))
+         (y-axis (%chart-axis y (axis-scale y) (%axis-values kind all-series :y) bottom top)))
+    (multiple-value-bind (x-axis band start) (%band-axis (chart-categories chart) left right)
+      ;; as for bars; a box takes four fifths of its share, so that neighbours do not touch
+      (let ((share (/ (* 4/5 band) (length all-series))))
+        (values x-axis y-axis
+                (loop for series in all-series
+                      for color in colors
+                      for inset from (/ band 10) by share
+                      collect (loop for (category . samples) in (%series-items series)
+                                    append (%box-operations
+                                            (box-summary samples)
+                                            (+ (funcall start category) inset (/ share 10))
+                                            (* 4/5 share) y-axis color))))))))
+
+(defmethod %chart-plot ((kind (eql :heatmap)) chart colors left right bottom top)
+  (declare (ignore colors))
+  (multiple-value-bind (x-categories y-categories) (chart-categories chart)
+    (multiple-value-bind (x-axis width x-start) (%band-axis x-categories left right)
+      (multiple-value-bind (y-axis height y-start) (%band-axis y-categories top bottom)
+        (let ((color (chart-color-scale chart)))
+          (values x-axis y-axis
+                  (loop for series in (chart-series chart)
+                        collect (loop for ((x . y) . value) in (%series-items series)
+                                      collect (draw-rect (funcall x-start x) (funcall y-start y)
+                                                         width height
+                                                         (%hex-color (funcall color value)))))))))))
 
 (defun %bin-counts (values lo hi bins)
   "BINS counts of VALUES over [LO, HI]; the last bin takes HI, values outside are not counted."
@@ -284,7 +361,9 @@
 
 (defun %legend-shown-p (chart)
   (let ((legend (chart-legend chart)))
-    (if (eq legend :auto) (and (rest (chart-series chart)) t) legend)))
+    (if (eq legend :auto)
+        (or (eq :heatmap (chart-kind chart)) (and (rest (chart-series chart)) t))
+        legend)))
 
 (defun %legend-operations (look all-series colors left top)
   (loop with style = (%look-style look :text-s :fg)
@@ -296,6 +375,37 @@
                  (prog1 (list (draw-rect x (+ top (/ (- height 10) 2)) 10 10 color)
                               (draw-text name (+ x 14) top style))
                    (incf x (+ 14 width 16))))))
+
+(defun %color-legend-operations (look chart left top)
+  "The scale of a heat map in one row: its label, the low end, ten colours, the high end."
+  (multiple-value-bind (color low high) (chart-color-scale chart)
+    (let* ((style (%look-style look :text-s :fg))
+           (axis (chart-color-axis chart))
+           (text (%axis-labeller axis #'format-number))
+           (x left))
+      (flet ((label (string)
+               (multiple-value-bind (width) (%look-extent look string style)
+                 (prog1 (draw-text string x top style)
+                   (incf x (+ width 6))))))
+        (append (when (axis-label axis) (list (label (axis-label axis))))
+                (list (label (funcall text low)))
+                (loop for step below 10
+                      collect (draw-rect x (+ top 4) 10 10
+                                         (%hex-color
+                                          (funcall color (+ low (* (/ step 9) (- high low))))))
+                      do (incf x 10))
+                (progn (incf x 6) (list (label (funcall text high)))))))))
+
+(defun %category-room (look chart)
+  "How much a heat map's y categories need at the left; 0 for another kind."
+  (if (eq :heatmap (chart-kind chart))
+      (let ((style (%look-style look :text-s :muted)))
+        (+ 17 (if (axis-label (chart-y-axis chart)) 16 0)
+           (loop for category in (nth-value 1 (chart-categories chart))
+                 for width = (%look-extent look category style)
+                 for most = width then (max most width)
+                 finally (return (or most 0)))))
+      0))
 
 (defun chart-draw-parts (chart &key (measurer (make-fixed-measurer)) (theme *default-theme*)
                                  (scheme :light))
@@ -321,7 +431,7 @@ TYPE-ERROR."
          (legendp (%legend-shown-p chart))
          ;; the title pushes the legend and the plot down
          (shift (if title (+ 8 (nth-value 1 (%look-extent look title title-style))) 0))
-         (left (if y-label 72 56))
+         (left (max (if y-label 72 56) (%category-room look chart)))
          (top (+ shift (if legendp 40 16)))
          (right (max (1+ left) (- width 16)))
          (bottom (max (1+ top) (- height (if x-label 56 40)))))
@@ -334,7 +444,9 @@ TYPE-ERROR."
             :y-axis (%y-axis-operations look y-axis y-label left)
             :series series
             :legend (when legendp
-                      (%legend-operations look all-series colors left (+ shift 6)))
+                      (if (eq :heatmap (chart-kind chart))
+                          (%color-legend-operations look chart left (+ shift 6))
+                          (%legend-operations look all-series colors left (+ shift 6))))
             :x-ticks (%chart-axis-ticks x-axis)
             :y-ticks (%chart-axis-ticks y-axis)))))
 

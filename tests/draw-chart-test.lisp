@@ -10,6 +10,12 @@
 (defun %line-chart (&rest keys)
   (apply #'%small-chart :line (list (make-series "a" '((0 . 0) (1 . 2) (2 . 4)))) keys))
 
+(defun %stack-series ()
+  (list (make-series "a" '(("x" . 2) ("y" . 4))) (make-series "b" '(("x" . 3) ("y" . -1)))))
+
+(defun %heat-series ()
+  (make-series "h" '((("a" . "p") . 0) (("b" . "p") . 1/2) (("a" . "a long name") . 1))))
+
 (defun %sample-charts ()
   "name -> chart, one of every kind, mark and scale."
   (list
@@ -25,6 +31,10 @@
    (cons :histogram (%small-chart :histogram (list (make-series "h" '(1 2 2 3 3 3 4))
                                                    (make-series "d" '((1 . 1) (4 . 2)) :mark :line))
                                   :bins 3))
+   (cons :stacked-bar (%small-chart :stacked-bar (%stack-series)))
+   (cons :box (%small-chart :box (list (make-series "a" '(("x" 1 2 3 4 20) ("y" 5)))
+                                       (make-series "b" '(("y" . #(2 4)))))))
+   (cons :heatmap (%small-chart :heatmap (list (%heat-series))))
    (cons :log (%small-chart :line (list (make-series "a" '((1 . 1) (10 . 10) (1000 . 100))))
                             :x-axis (make-axis :scale :log) :y-axis (make-axis :scale :log)))
    (cons :time (%small-chart :line (list (make-series "a" (list (cons (encode-universal-time 0 0 0 1 1 2026 0) 1)

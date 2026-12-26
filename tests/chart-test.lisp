@@ -67,7 +67,7 @@
     (ok (contains "kind" (princ-to-string c)))))
 
 (deftest chart-constants
-  (ok (equal '(:line :bar :scatter :histogram) +chart-kinds+))
+  (ok (equal '(:line :bar :scatter :histogram :stacked-bar :box :heatmap) +chart-kinds+))
   (ok (equal '(:linear :log :time) +axis-scales+))
   (ok (= 8 (length *chart-palette*)))
   (ok (string= "#E69F00" (first *chart-palette*)))

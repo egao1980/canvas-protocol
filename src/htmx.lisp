@@ -15,7 +15,7 @@
 ;;; - TRIGGER: a string; "[" (an eval'd filter) -> CANVAS-CSP-ERROR; CR/LF -> CANVAS-ERROR.
 ;;; - VALS: a param plist, normalized as in resolver.lisp to an alist
 ;;;   (name . string), then (stack-json:encode alist): json-protocol under the
-;;;   current *JSON-BACKEND* (json-backend-jzon, a dependency, is the default).
+;;;   current *JSON-BACKEND* (NIL: its built-in backend).
 ;;;   No JSON encoder of our own. Determinism comes from json-protocol: an
 ;;;   alist encodes in alist order (json-protocol 0.2.2 guarantees it), compact.
 ;;;   An empty normalized alist -> :hx-vals omitted. The string is not

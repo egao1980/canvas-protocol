@@ -40,7 +40,18 @@
 ;;; NULL signals CHART-BACKEND-MISSING. CHART-NODE chart &key (backend
 ;;; *chart-backend*) calls it with restart USE-VALUE (a backend to use instead).
 
-(defparameter +chart-kinds+ '(:line :bar :scatter :histogram))
+;;; 0.16.0 (canvas-protocol#22), three more kinds. The x axis of each is categorical, as a
+;;; :bar chart's, and none takes a series MARK.
+;;; :STACKED-BAR points (string . real): the bars of a category stand on each other in series
+;;;   order, negative values below 0 (CHART-STACKS). The y axis is :linear.
+;;; :BOX points (string . reals), a non-empty list or vector of samples a box (BOX-SUMMARY).
+;;; :HEATMAP one series, points ((x-string . y-string) . real), a cell each. Both axes are
+;;;   categorical, the first y category at the top. COLOR-AXIS (MAKE-AXIS: label, min, max,
+;;;   format; :linear) is the scale of the colours (CHART-COLOR-SCALE), *CHART-SEQUENTIAL-PALETTE*
+;;;   from its low end to its high end. LEGEND :AUTO shows the scale.
+;;;   Bad COLOR-AXIS -> INVALID-CHART :color-axis.
+
+(defparameter +chart-kinds+ '(:line :bar :scatter :histogram :stacked-bar :box :heatmap))
 (defparameter +axis-scales+ '(:linear :log :time))
 (defparameter +series-marks+ '(:line :scatter :step :area)
   "Per-series marks MAKE-SERIES accepts (0.6.0). NIL = the chart kind's mark.")
@@ -54,6 +65,11 @@ the diameter of a marker, so more would merge into a band.")
 (defparameter *chart-palette*
   '("#E69F00" "#56B4E9" "#009E73" "#F0E442" "#0072B2" "#D55E00" "#CC79A7" "#000000")
   "Okabe-Ito colour-blind-safe palette, in series order.")
+
+(defparameter *chart-sequential-palette*
+  '("#440154" "#3B528B" "#21918C" "#5EC962" "#FDE725")
+  "The colours of a heat map from low to high, evenly spaced: five stops of viridis, whose
+lightness rises all the way, so it reads without colour vision.")
 
 (defvar *chart-backend* nil
   "Backend used by CHART-NODE and RENDER of a chart (e.g. canvas-backend-svg's).")
@@ -112,7 +128,8 @@ the diameter of a marker, so more would merge into a band.")
    (legend :initarg :legend :initform :auto :reader chart-legend)
    (width :initarg :width :initform 640 :reader chart-width)
    (height :initarg :height :initform 360 :reader chart-height)
-   (bins :initarg :bins :initform 10 :reader chart-bins)))
+   (bins :initarg :bins :initform 10 :reader chart-bins)
+   (color-axis :initarg :color-axis :reader chart-color-axis)))
 
 (defun chart-p (object)
   (typep object 'chart))
@@ -123,20 +140,32 @@ the diameter of a marker, so more would merge into a band.")
 (defun %point-ok-p (mark point)
   (ecase mark
     ((:line :scatter :step :area) (and (consp point) (realp (car point)) (realp (cdr point))))
-    (:bar (and (consp point) (stringp (car point)) (realp (cdr point))))
+    ((:bar :stacked-bar) (and (consp point) (stringp (car point)) (realp (cdr point))))
+    (:box (and (consp point) (stringp (car point))
+               (let ((samples (cdr point)))
+                 (and (or (consp samples) (vectorp samples))
+                      (or (vectorp samples) (%proper-list-p samples))
+                      (plusp (length samples))
+                      (every #'realp samples)))))
+    (:heatmap (and (consp point) (consp (car point)) (stringp (caar point)) (stringp (cdar point))
+                   (realp (cdr point))))
     (:histogram (realp point))))
+
+(defun %point-values (mark axis point)
+  "The real values that POINT puts on AXIS (:x or :y), a list."
+  (ecase mark
+    ((:line :scatter :step :area) (list (if (eq axis :x) (car point) (cdr point))))
+    ((:bar :stacked-bar) (when (eq axis :y) (list (cdr point))))
+    (:box (when (eq axis :y) (coerce (cdr point) 'list)))
+    (:heatmap '())
+    (:histogram (when (eq axis :x) (list point)))))
 
 (defun %axis-values (kind series axis)
   "The real values the chart puts on AXIS (:x or :y)."
   (loop for s in series
         for mark = (series-effective-mark s kind)
-        nconc (map 'list
-                   (lambda (p)
-                     (ecase mark
-                       ((:line :scatter :step :area) (if (eq axis :x) (car p) (cdr p)))
-                       (:bar (if (eq axis :x) nil (cdr p)))
-                       (:histogram (if (eq axis :x) p nil))))
-                   (series-points s))))
+        append (loop for point in (coerce (series-points s) 'list)
+                     append (%point-values mark axis point))))
 
 (defun %validate-series (kind series)
   (unless (and (consp series) (%proper-list-p series))
@@ -149,9 +178,9 @@ the diameter of a marker, so more would merge into a band.")
     (unless (member (series-mark s) (cons nil +series-marks+))
       (%invalid :series "series ~S: mark ~S is not NIL or one of ~S"
                 (series-name s) (series-mark s) +series-marks+))
-    (when (and (eq kind :bar) (series-mark s))
-      (%invalid :series "series ~S: a bar chart takes no series mark (got ~S)"
-                (series-name s) (series-mark s)))
+    (when (and (member kind '(:bar :stacked-bar :box :heatmap)) (series-mark s))
+      (%invalid :series "series ~S: a ~(~A~) chart takes no series mark (got ~S)"
+                (series-name s) kind (series-mark s)))
     (unless (member (series-markers s) '(t nil :auto))
       (%invalid :series "series ~S: markers ~S is not T, NIL or :AUTO"
                 (series-name s) (series-markers s)))
@@ -165,7 +194,9 @@ the diameter of a marker, so more would merge into a band.")
         (%invalid :series "series ~S: points must be ~A for a ~(~A~) ~A" (series-name s)
                   (ecase mark
                     ((:line :scatter :step :area) "(real . real)")
-                    (:bar "(string . real)")
+                    ((:bar :stacked-bar) "(string . real)")
+                    (:box "(string . non-empty list or vector of reals)")
+                    (:heatmap "((string . string) . real)")
                     (:histogram "reals"))
                   mark (if (series-mark s) "mark" "chart")))
       (when point-labels
@@ -203,6 +234,14 @@ the diameter of a marker, so more would merge into a band.")
     (%validate-series kind series)
     (%validate-chart-axis :x-axis (chart-x-axis chart) (%axis-values kind series :x))
     (%validate-chart-axis :y-axis (chart-y-axis chart) (%axis-values kind series :y))
+    (when (and (eq kind :stacked-bar) (not (eq :linear (axis-scale (chart-y-axis chart)))))
+      (%invalid :y-axis "a stacked bar chart needs a linear scale: its bars start at 0"))
+    (when (eq kind :heatmap)
+      (when (rest series)
+        (%invalid :series "a heat map takes one series, not ~D" (length series)))
+      (%validate-chart-axis :color-axis (chart-color-axis chart) '())
+      (unless (eq :linear (axis-scale (chart-color-axis chart)))
+        (%invalid :color-axis "the scale of the colours must be linear")))
     (when (eq kind :histogram)
       (unless (typep (chart-bins chart) '(integer 1))
         (%invalid :bins "bins must be a positive integer: ~S" (chart-bins chart))))
@@ -245,9 +284,10 @@ the diameter of a marker, so more would merge into a band.")
                          :mark mark :markers markers))
 
 (defun make-chart (kind &key series x-axis y-axis title description (legend :auto)
-                          (width 640) (height 360) (bins 10))
+                          (width 640) (height 360) (bins 10) color-axis)
   (validate-chart
    (make-instance 'chart :kind kind :series series
                          :x-axis (or x-axis (make-axis)) :y-axis (or y-axis (make-axis))
                          :title title :description description :legend legend
-                         :width width :height height :bins bins)))
+                         :width width :height height :bins bins
+                         :color-axis (or color-axis (make-axis)))))
