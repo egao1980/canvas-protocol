@@ -104,8 +104,9 @@
 (defvar *canvas-csp* nil
   "0.8.0 (#30): the server's CSP header text, NIL meaning +CANVAS-CSP+. EL (and
 component :attrs), CSP-VIOLATIONS (default :policy) and PAGE (default :csp)
-decide <style> elements and style attributes by it, through *STYLE-SRC-POLICY*.
-Bind it to emit a nonced or hashed <style>. Script kinds do not read it.")
+decide <style> elements and style attributes by it, through *CSP-INLINE-POLICY*.
+Bind it to emit a nonced or hashed <style>. CSP-VIOLATIONS and PAGE judge inline
+scripts by it too (0.15.0, #29); EL refuses them under every policy.")
 
 (declaim (ftype function %csp-element-kind %csp-attribute-kind %canvas-csp-check))
 
