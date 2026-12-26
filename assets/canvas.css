@@ -78,7 +78,7 @@ select { appearance: none; -webkit-appearance: none; padding-right: var(--arrow-
   background-position: calc(100% - 15px) 55%, calc(100% - var(--arrow-inset)) 55%; background-size: var(--arrow) var(--arrow), var(--arrow) var(--arrow); background-repeat: no-repeat; }
 select[multiple] { background-image: none; padding-right: 9px; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: var(--placeholder-opacity); }
-input:not([type="checkbox"]):not([type="radio"]):hover, select:hover, textarea:hover { border-color: var(--muted); }
+input:not([type="checkbox"]):not([type="radio"]):hover:where(:enabled), select:hover:where(:enabled), textarea:hover:where(:enabled) { border-color: var(--muted); }
 input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 0; border-color: var(--accent); box-shadow: 0 0 0 var(--focus-ring) var(--accent-soft); }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress, meter { accent-color: var(--accent); margin: 0; }
@@ -89,12 +89,11 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
   border: var(--line-width) solid var(--line-strong); border-radius: var(--radius-s);
   transition: background-color var(--transition), border-color var(--transition); }
 :is(article, section, form, fieldset, main) > button, [data-layout]:not([data-layout="row"]) > button { align-self: flex-start; }
-button:hover { background: var(--hover); }
-button:active { background: var(--line); }
+button:hover:where(:enabled) { background: var(--hover); }
+button:active:where(:enabled) { background: var(--line); }
 button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-button[type="submit"]:hover { filter: brightness(var(--primary-hover)); background: var(--accent); }
+button[type="submit"]:hover:where(:enabled) { filter: brightness(var(--primary-hover)); background: var(--accent); }
 button[disabled], input[disabled], select[disabled], textarea[disabled] { opacity: var(--disabled-opacity); cursor: not-allowed; }
-button[disabled]:hover { background: var(--raised); }
 [aria-invalid="true"] { border-color: var(--error) !important; }
 label > small, fieldset > small { display: block; font-weight: var(--weight); color: var(--muted); }
 small[role="alert"] { display: block; color: var(--error); }
@@ -113,7 +112,7 @@ progress, meter { width: 100%; max-width: 32rem; height: var(--bar); }
 [role="tablist"] { display: flex; gap: var(--gap-tab); border-bottom: var(--line-width) solid var(--line); }
 [role="tab"] { min-height: var(--tab); padding: var(--pad-tab); color: var(--muted); background: none; border: 0;
   border-bottom: var(--tab-line) solid transparent; border-radius: var(--radius-s) var(--radius-s) 0 0; margin-bottom: -1px; }
-[role="tab"]:hover { color: var(--fg); background: var(--surface); }
+[role="tab"]:hover:where(:enabled) { color: var(--fg); background: var(--surface); }
 [role="tab"][aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: var(--weight-bold); }
 [role="tabpanel"] { padding: var(--pad-tabpanel); }
 [data-layout] { display: flex; flex-direction: column; gap: var(--gap); }
@@ -154,7 +153,7 @@ progress, meter { width: 100%; max-width: 32rem; height: var(--bar); }
   border: var(--line-width) solid var(--line); border-radius: var(--radius); }
 [role="toolbar"][aria-orientation="vertical"] { flex-direction: column; align-items: stretch; }
 [role="toolbar"] button { background: none; border-color: transparent; }
-[role="toolbar"] button:hover { background: var(--hover); }
+[role="toolbar"] button:hover:where(:enabled) { background: var(--hover); }
 [role="menubar"] { display: flex; gap: var(--gap-tab); padding: var(--pad-menubar); border-bottom: var(--line-width) solid var(--line); }
 [role="menu"] { display: flex; flex-direction: column; gap: var(--gap-menu); min-width: 11rem; padding: var(--pad-menu); background: var(--raised);
   border: var(--line-width) solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
