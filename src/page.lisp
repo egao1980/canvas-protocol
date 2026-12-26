@@ -107,9 +107,29 @@
 ;;; modified); ELEMENT-FILTER gets each html-element and returns
 ;;; (values keep-p attribute-alist).
 
+;;; SAFE-HTML (0.15.0, canvas-protocol#26). A STACK-HTML:SAFE-HTML value, such as what
+;;; template-backend-html renders, is an html-node: RENDER passes it on and TO-HTML writes
+;;; its markup verbatim. Its maker vouches for the text, not for the CSP, so what scans or
+;;; rebuilds a tree (CSP-VIOLATIONS, PAGE, STRIP-VIOLATIONS, NEUTRALIZE, FREEZE) reads the
+;;; markup with STACK-HTML:PARSE and treats what it finds as any other node. That needs an
+;;; html-protocol backend (html-backend-plump): without one the parser's HTML-ERROR says so,
+;;; and nothing goes out unread. Markup with no "<" holds no element and needs none.
+
+(defun %markup-element-p (node)
+  "NODE is a SAFE-HTML whose markup may hold an element."
+  (and (stack-html:safe-html-p node)
+       (find #\< (stack-html:safe-html-string node))))
+
+(defun %markup-nodes (node)
+  "The nodes that the markup of the SAFE-HTML NODE stands for."
+  (stack-html:html-document-children (stack-html:parse (stack-html:safe-html-string node))))
+
 (defun %copy-tree (tree element-filter &key (keep-comments t))
   (labels ((copy (node)
-             (cond ((listp node) (loop for n in node for c = (copy n) when c collect c))
+             (cond ((listp node) (loop for n in node
+                                       for c = (copy n)
+                                       ;; a SAFE-HTML becomes a list
+                                       append (if (listp c) c (list c))))
                    ((stack-html:html-document-p node)
                     (stack-html:make-html-document
                      :children (copy (stack-html:html-document-children node))))
@@ -121,6 +141,7 @@
                          (stack-html:html-element-name node)
                          :attributes attributes
                          :children (copy (stack-html:html-element-children node))))))
+                   ((%markup-element-p node) (copy (%markup-nodes node)))
                    ((stack-html:html-text-p node) (%text (stack-html:html-text-data node)))
                    ((stack-html:html-comment-p node)
                     (when keep-comments
@@ -311,6 +332,7 @@ asks about a style it would otherwise refuse."
         (found '()))
     (labels ((walk (node)
                (cond ((listp node) (mapc #'walk node))
+                     ((%markup-element-p node) (walk (%markup-nodes node)))
                      ((stack-html:html-document-p node)
                       (mapc #'walk (stack-html:html-document-children node)))
                      ((stack-html:html-element-p node)

@@ -3,7 +3,7 @@
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "html-protocol" "0.1.2")
+  :depends-on ((:version "html-protocol" "0.2.0")
                (:version "css-protocol" "0.1.0")
                (:version "sse-protocol" "0.1.1")
                (:version "encoding-protocol" "0.2.0")
@@ -73,6 +73,8 @@
 (defsystem "canvas-protocol/tests"
   :depends-on ("canvas-protocol" (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2")
+               ;; reads the markup of a SAFE-HTML (#26)
+               (:version "html-backend-plump" "0.2.0")
                (:version "crypto-protocol" "0.2.0")
                (:version "crypto-backend-ironclad" "0.2.1"))
   :pathname "tests"
@@ -123,7 +125,9 @@
                (:file "draw-chart-test")
                (:file "draw-review-test")
                ;; 0.13.0 (canvas-protocol#55)
-               (:file "draw-glyph-test"))
+               (:file "draw-glyph-test")
+               ;; 0.15.0
+               (:file "safe-html-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
