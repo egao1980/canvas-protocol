@@ -85,7 +85,7 @@ the comment before the chart rules."
         (tokens (theme-tokens *default-theme*)))
     (ok (typep *default-theme* 'theme))
     (ok (eq :default (theme-name *default-theme*)))
-    (ok (= 54 (length expected) (length tokens)))
+    (ok (= 104 (length expected) (length tokens)))
     (ok (every (lambda (token) (typep token 'theme-token)) tokens))
     (ok (equal (mapcar #'first expected) (mapcar #'theme-token-name tokens))
         "names, in the order of the stylesheet")
@@ -227,25 +227,39 @@ the comment before the chart rules."
     (ok (= 0 (%count-of ":root {" sheet)) "no hand-written :root block is left")))
 
 (deftest theme-stylesheet-look-unchanged
-  ;; The rules of 0.11.0, with each new token's var() replaced by its value, are
-  ;; the rules of 0.10.0 character for character: no declaration changed value.
+  ;; The rules of the sheet, with each token added since 0.10.0 replaced by its value,
+  ;; are the rules of 0.10.0 character for character: no declaration changed value.
   (let* ((old (%hand-rules (%theme-fixture-text "canvas-0.10.0.css")))
          (new (%hand-rules (canvas-stylesheet)))
          (added (nthcdr 24 (%expected-tokens)))
+         ;; the parts of a checkbox, a radio button and a range that a browser draws
+         (drawn '(:radius-check :check-dot :check-stroke :thumb :radius-full))
          (expanded new))
     (loop for (name nil light) in added
           do (setf expanded (%replace-all expanded (%var name) light)))
     (ok (string= old expanded) "only literals became var(--token)")
-    (ok (= 30 (length added)))
+    (ok (= 80 (length added)))
+    (ok (equal drawn (mapcar #'first (last added 5))))
     (loop for (name) in added
-          do (ok (search (%var name) new) (format nil "~(~A~) is used by a rule" name)))
-    (testing "the literals of the issue are gone from the rules"
+          do (if (member name drawn)
+                 (ok (null (search (%var name) new)) (format nil "~(~A~) is for a drawn shape only" name))
+                 (ok (search (%var name) new) (format nil "~(~A~) is used by a rule" name))))
+    (testing "the literals of the issues are gone from the rules"
       (dolist (literal '("13px/1.5" "font-size: 1" "font-weight: 4" "font-weight: 5" "font-weight: 6"
                          "letter-spacing: 0" "letter-spacing: -" "0.12s" "0.45" "1.08"
                          "padding: 3px 12px" "padding: 3px 9px" "padding: 6px 12px;"
                          "padding: 12px 14px 14px" "border-radius: 4px" "border-radius: 12px"
                          "outline: 2px" "outline-offset: 1px" "0 0 0 3px" "width: 15px" "height: 15px"
-                         "min-height: 18px" "{ gap: 6px; }" "{ gap: 24px; }"))
+                         "min-height: 18px" "{ gap: 6px; }" "{ gap: 24px; }"
+                         ;; 0.14.0 (#52)
+                         "1px solid" "2px solid" "width: 1px" "width: 3px" "line-height: 1"
+                         "font-size: 8px" "opacity: 0" "min-height: 30px" " height: 6px"
+                         "border-radius: 9px" "border-radius: 2px" "outline-offset: 2px"
+                         "5px 5px" "padding-right: 28px" "padding-left: 14px" "padding-bottom: 1"
+                         "padding-bottom: 6" "padding-top: 4" "1.25em"
+                         " gap: 1" " gap: 2" " gap: 4" " gap: 6" " gap: 8"
+                         "padding: 0 " "padding: 1px" "padding: 2" "padding: 4" "padding: 6"
+                         "padding: 8" "padding: 10" "padding: 12px 0" "padding: 16"))
         (ok (null (search literal new)) literal)))
     (testing "the chart rules still end the sheet"
       (let ((sheet (canvas-stylesheet)) (chart (chart-css)))
@@ -266,9 +280,15 @@ the comment before the chart rules."
         "weakest first")
     (ok (equal '((:disabled :hover) (:disabled :pressed) (:disabled :focused)) (theme-masks th)))
     (ok (equal (%expected-styles) (theme-styles th)))
-    (ok (= 89 (length (theme-styles th))))
+    (ok (= 324 (length (theme-styles th))))
     (ok (equal '(:button :field :checkbox :table-header :table-cell :table-row :tab :tree-item
-                 :card :badge :dialog :toolbar-button :link)
+                 :card :badge :dialog :toolbar-button :link
+                 ;; 0.14.0 (#52)
+                 :page :heading :text :label :hint :radio :slider :progress :meter :table
+                 :table-caption :pager :tab-strip :tab-panel :separator :code :fieldset :legend
+                 :details :summary :split :pane :divider :toolbar :status :menu-bar :menu
+                 :menu-item :pair-list :pair-key :card-header :card-footer :figure-caption
+                 :tree :icon :alert)
                (theme-components th)))
     (ok (every (lambda (fact) (find-theme-token th (fifth fact))) (theme-styles th))
         "every fact names a token of the theme")))
@@ -295,7 +315,7 @@ the comment before the chart rules."
                                   (search (%var token) (cdr declaration))))
                            declarations))
                 (format nil "~(~S~)" fact))))))
-    (ok (= 4 (length absent)))
+    (ok (= 28 (length absent)))
     (ok (subsetp absent (theme-styles *default-theme*) :test #'equal))))
 
 (deftest theme-component-style
@@ -303,7 +323,8 @@ the comment before the chart rules."
     (flet ((style (component &rest keys) (apply #'component-style th component keys)))
       (testing "no state is :normal alone"
         (ok (equal '(:background :raised :border :line-strong :text :fg :radius :radius-s
-                     :height :control :padding :pad-button :font-size :text :weight :weight-medium)
+                     :height :control :padding :pad-button :font-size :text :weight :weight-medium
+                     :gap :gap-s)
                    (style :button))
             "a plist of property and token name, properties in the order of the facts")
         (ok (equal (style :button) (style :button :states '(:normal))))
@@ -351,6 +372,46 @@ the comment before the chart rules."
                      (theme-color-hex (theme-value th (getf (style :button :states '(:hover)) :background)
                                                    :scheme :dark))))))))
 
+(deftest theme-drawn-components
+  ;; 0.14.0 (#52): what a backend that draws its own widgets asks for.
+  (let ((th *default-theme*))
+    (flet ((style (component &rest keys) (apply #'component-style th component keys)))
+      (testing "a checkbox and a radio button have their mark only when selected"
+        (ok (null (getf (style :checkbox) :mark)))
+        (ok (null (getf (style :radio) :mark)))
+        (let ((on (style :checkbox :states '(:selected))))
+          (ok (equal '(:accent :accent :accent-fg :check-stroke)
+                     (list (getf on :background) (getf on :border) (getf on :mark) (getf on :mark-width)))))
+        (let ((on (style :radio :states '(:selected))))
+          (ok (equal '(:raised :accent :accent :check-dot)
+                     (list (getf on :background) (getf on :border) (getf on :mark) (getf on :mark-size))))))
+      (testing "kinds of field"
+        (ok (eq :arrow-room (getf (style :field :variant :select) :arrow-room)))
+        (ok (eq :pad-field (getf (style :field :variant :select) :padding)))
+        (ok (eq :pad-area (getf (style :field :variant :multi-line) :padding)))
+        (ok (null (getf (style :field) :arrow))))
+      (testing "a disclosure inside a tree has no frame"
+        (let ((tree (style :details :variant :tree)))
+          (dolist (property '(:border-width :radius :padding :gap))
+            (let ((value (theme-value th (getf tree property))))
+              (ok (if (listp value) (every #'zerop value) (zerop value)) property))))
+        (ok (eq :weight (getf (style :summary :variant :tree) :weight))))
+      (testing "a pressed toolbar button keeps the colour of the pointer over it"
+        (ok (eq :hover (getf (style :toolbar-button :states '(:hover :pressed)) :background)))
+        (ok (eq :line (getf (style :menu-item :states '(:hover :pressed)) :background))))
+      (testing "an alert is a dialog with a coloured title"
+        (ok (equal (style :dialog) (loop for (property nil) on (style :dialog) by #'cddr
+                                         append (list property (getf (style :alert) property)))))
+        (ok (eq :error (getf (style :alert :variant :error) :title)))
+        (ok (eq :warn (getf (style :alert :variant :warning) :title))))
+      (testing "every component that takes the focus shows it, and not while disabled"
+        (dolist (component '(:button :field :checkbox :radio :slider :table-header :table-row :tab
+                             :tree-item :toolbar-button :menu-item :link :summary))
+          (ok (not (equal (style component) (style component :states '(:focused)))) component)
+          (ok (equal (style component :states '(:disabled))
+                     (style component :states '(:focused :disabled)))
+              component))))))
+
 (deftest theme-style-program-is-datalog
   ;; The rules are a logic-protocol program a caller can query, extend and explain.
   (let* ((th *default-theme*)
@@ -394,17 +455,17 @@ the comment before the chart rules."
 (deftest theme-derive
   (let ((th (%derived-theme)))
     (ok (eq :mine (theme-name th)))
-    (ok (= 55 (length (theme-tokens th))))
+    (ok (= 105 (length (theme-tokens th))))
     (ok (eq :accent (theme-token-name (nth 9 (theme-tokens th)))) "a replaced token keeps its place")
     (ok (eq :brand (theme-token-name (car (last (theme-tokens th))))) "a new one goes last")
     (ok (string= "#ff0000" (theme-css-value th :accent)))
     (ok (string= "#ff8080" (theme-css-value th :accent :scheme :dark)))
     (ok (string= "#3d63dd" (theme-css-value *default-theme* :accent)) "the base is not changed")
-    (ok (= 54 (length (theme-tokens *default-theme*))))
+    (ok (= 104 (length (theme-tokens *default-theme*))))
     (ok (equal (theme-states *default-theme*) (theme-states th)))
     (ok (equal (theme-masks *default-theme*) (theme-masks th)))
-    (ok (= 90 (length (theme-styles th))) "one fact replaced, one added")
-    (ok (= 89 (length (theme-styles *default-theme*))))
+    (ok (= 325 (length (theme-styles th))) "one fact replaced, one added")
+    (ok (= 324 (length (theme-styles *default-theme*))))
     (ok (eq :accent-soft (getf (component-style th :button :states '(:hover)) :background)))
     (ok (eq :accent (getf (component-style th :button :states '(:hover)) :border)))
     (ok (eq :hover (getf (component-style *default-theme* :button :states '(:hover)) :background)))
@@ -487,7 +548,7 @@ the comment before the chart rules."
              (card (find "pad-card" tokens :key (lambda (token) (gethash "name" token)) :test #'equal))
              (font (find "font" tokens :key (lambda (token) (gethash "name" token)) :test #'equal)))
         (ok (equal "default" (gethash "name" read)))
-        (ok (= 54 (length tokens)))
+        (ok (= 104 (length tokens)))
         (ok (equal "color" (gethash "kind" shade)))
         (ok (equal "#18181b" (gethash "hex" (gethash "light" shade))))
         (ok (= 0.32d0 (gethash "alpha" (gethash "light" shade))))
@@ -501,7 +562,7 @@ the comment before the chart rules."
                     (gethash "states" read)))
         (ok (equalp #("disabled" "hover") (elt (gethash "masks" read) 0)))
         (ok (equalp #("button" "base" "normal" "background" "raised") (elt (gethash "styles" read) 0)))
-        (ok (= 89 (length (gethash "styles" read))))))))
+        (ok (= 324 (length (gethash "styles" read))))))))
 
 (deftest theme-json-round-trip
   (let* ((json (theme-json *default-theme*))
