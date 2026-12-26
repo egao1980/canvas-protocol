@@ -56,6 +56,20 @@ Servers live elsewhere: [rpc-backend-htmx](https://github.com/egao1980/rpc-backe
 (canvas:freeze 'counter :args '(:n "41"))   ; => "<!DOCTYPE html>..."
 ```
 
+**A handler checks for itself.** A page is stateless: the server does not remember which buttons it rendered as disabled, or left out. `:disabled` and `:hidden` only change what the browser shows. Anyone can send the request, and the handler runs. (ui-protocol keeps the tree on the server and refuses such an event; canvas cannot.) So test the condition in the handler too, with the function that decides the button:
+
+```lisp
+(defun publish-button (&key)
+  (canvas:el :button (list* :disabled (not (can-publish-p))
+                            (canvas:hx-post (canvas:canvas-link 'publish)))
+             "Publish"))
+
+(defun publish (&key)
+  (unless (can-publish-p)
+    (error 'rpc-backend-htmx:htmx-error :status 409 :message "Nothing to publish"))
+  (do-publish))
+```
+
 The theme as data (0.11.0):
 
 ```lisp
