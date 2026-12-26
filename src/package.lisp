@@ -78,7 +78,7 @@
    ;; theme.lisp
    #:*chart-palette-dark* #:chart-stylesheet #:chart-css
    ;; component validation and slot readers (0.4.0, export only)
-   #:validate-component #:validate-column
+   #:validate-component #:component-missing-options #:validate-column
    #:container-component #:component-children
    #:layout-gap #:stack-direction #:grid-columns
    #:card-title #:card-footer

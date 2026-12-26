@@ -454,10 +454,14 @@ where HTML has it, else aria-readonly; none on a file input.")
 (defun %description-id (c)
   (%str (input-name c) "-description"))
 
+(defun %described-p (c)
+  "C has a description; \"\" is none (0.15.0, #39)."
+  (plusp (length (input-description c))))
+
 (defun %state-attrs (c)
   "The field states of C's control, in order: required, read-only, aria-invalid, aria-describedby."
   (let* ((err (input-error c))
-         (ids (append (when (input-description c) (list (%description-id c)))
+         (ids (append (when (%described-p c) (list (%description-id c)))
                       (when err (list (%str (coercion-error-field err) "-error"))))))
     (append (list :required (and (input-required-p c) t))
             (when (input-read-only-p c) (%read-only-attrs c))
@@ -475,7 +479,7 @@ where HTML has it, else aria-readonly; none on a file input.")
 
 (defun %field-trailer (c)
   "What follows C's control: the description, then the error fragment."
-  (list (when (input-description c)
+  (list (when (%described-p c)
           (el :small (list :id (%description-id c)) (input-description c)))
         (when (input-error c) (error-fragment (input-error c)))))
 
