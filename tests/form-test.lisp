@@ -127,6 +127,24 @@
     (ok (equal '("r" "g") (coercion-error-detail c)))
     (ok (string= "c must be one of: r, g" (princ-to-string c)))))
 
+(deftest coerce-choices-with-a-test
+  ;; 0.15.0 (#17)
+  (let ((choices '(("Simple" . "A simple one") "full" "FULL")))
+    (ok (signals (coerce-param "simple" :choice :choices choices) 'canvas-coercion-error)
+        "the default compares with STRING=")
+    (ok (equal "Simple" (coerce-param " simple " :choice :choices choices :test #'string-equal))
+        "the choice as it is listed, not what was sent")
+    (ok (equal "FULL" (coerce-param "FULL" :choice :choices choices :test #'string-equal))
+        "the very same text goes before an earlier match")
+    (ok (equal "full" (coerce-param "Full" :choice :choices choices :test 'string-equal))
+        "else the first match")
+    (ok (equal '("Simple" "full" "FULL")
+               (handler-case (coerce-param "other" :choice :choices choices :test #'string-equal)
+                 (canvas-coercion-error (c) (coercion-error-detail c)))))
+    (ok (equal '(:mode "Simple")
+               (coerce-form '(:mode "SIMPLE")
+                            `((:mode :choice :choices ,choices :test string-equal)))))))
+
 (deftest coerce-unknown-type
   (ok (typep (handler-case (coerce-param "1" :complex) (error (c) c)) 'canvas-error))
   (ok (not (typep (handler-case (coerce-param "1" :complex) (error (c) c)) 'canvas-coercion-error))))

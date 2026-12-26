@@ -12,18 +12,18 @@
 ;;;   the reason is above each group.
 (:rules
  (((:button :base :normal) "button" "input, select, textarea, button")
-  ((:button :base :hover) "button:hover")
-  ((:button :base :pressed) "button:active")
+  ((:button :base :hover) "button:hover:where(:enabled)")
+  ((:button :base :pressed) "button:active:where(:enabled)")
   ((:button :base :focused) ":focus-visible")
   ((:button :base :disabled) "button[disabled], input[disabled], select[disabled], textarea[disabled]")
   ((:button :primary :normal) "button[type=\"submit\"]")
-  ((:button :primary :hover) "button[type=\"submit\"]:hover")
+  ((:button :primary :hover) "button[type=\"submit\"]:hover:where(:enabled)")
   ((:field :base :normal)
    "input:not([type=\"checkbox\"]):not([type=\"radio\"]):not([type=\"range\"]):not([type=\"file\"]), select, textarea"
    "input, select, textarea, button"
    "input::placeholder, textarea::placeholder" "::selection")
   ((:field :base :read-only) "input[readonly], textarea[readonly]")
-  ((:field :base :hover) "input:not([type=\"checkbox\"]):not([type=\"radio\"]):hover, select:hover, textarea:hover")
+  ((:field :base :hover) "input:not([type=\"checkbox\"]):not([type=\"radio\"]):hover:where(:enabled), select:hover:where(:enabled), textarea:hover:where(:enabled)")
   ((:field :base :focused)
    "input:not([type=\"checkbox\"]):not([type=\"radio\"]):focus-visible, select:focus-visible, textarea:focus-visible")
   ((:field :base :invalid) "[aria-invalid=\"true\"]")
@@ -39,7 +39,7 @@
   ((:table-row :base :selected) "tbody tr[aria-selected=\"true\"] > *")
   ((:table-row :base :focused) "tbody tr[tabindex]:focus-visible > *")
   ((:tab :base :normal) "[role=\"tab\"]" "button" "input, select, textarea, button")
-  ((:tab :base :hover) "[role=\"tab\"]:hover")
+  ((:tab :base :hover) "[role=\"tab\"]:hover:where(:enabled)")
   ((:tab :base :selected) "[role=\"tab\"][aria-selected=\"true\"]")
   ((:tree-item :base :normal) "[role=\"treeitem\"]" "[role=\"treeitem\"][aria-selected=\"true\"] [role=\"group\"]")
   ((:tree-item :base :selected) "[role=\"treeitem\"][aria-selected=\"true\"]")
@@ -52,7 +52,7 @@
   ((:dialog :base :normal) "dialog, [role=\"dialog\"], [role=\"alertdialog\"]"
    ":is(dialog, [role=\"dialog\"], [role=\"alertdialog\"]) > p")
   ((:toolbar-button :base :normal) "input, select, textarea, button" "button")
-  ((:toolbar-button :base :hover) "[role=\"toolbar\"] button:hover")
+  ((:toolbar-button :base :hover) "[role=\"toolbar\"] button:hover:where(:enabled)")
   ((:link :base :normal) "a")
   ;; 0.14.0 (#52)
   ((:field :select :normal) "select")
@@ -65,7 +65,7 @@
   ((:tab :base :focused) ":focus-visible")
   ((:tree-item :base :focused) ":focus-visible")
   ;; the pointer that presses a toolbar button is over it, and that rule is the stronger
-  ((:toolbar-button :base :pressed) "[role=\"toolbar\"] button:hover")
+  ((:toolbar-button :base :pressed) "[role=\"toolbar\"] button:hover:where(:enabled)")
   ((:toolbar-button :base :focused) ":focus-visible")
   ((:toolbar-button :base :disabled) "button[disabled], input[disabled], select[disabled], textarea[disabled]")
   ((:link :base :focused) ":focus-visible")
@@ -124,8 +124,8 @@
   ((:menu :base :normal) "[role=\"menu\"]")
   ((:menu-item :base :normal) "[role=\"menuitem\"], [role=\"menuitemcheckbox\"], [role=\"menuitemradio\"]"
    "button" "input, select, textarea, button")
-  ((:menu-item :base :hover) "button:hover")
-  ((:menu-item :base :pressed) "button:active")
+  ((:menu-item :base :hover) "button:hover:where(:enabled)")
+  ((:menu-item :base :pressed) "button:active:where(:enabled)")
   ((:menu-item :base :focused) ":focus-visible")
   ((:menu-item :base :disabled) "button[disabled], input[disabled], select[disabled], textarea[disabled]")
   ((:pair-list :base :normal) "dl")

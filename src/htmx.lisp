@@ -103,7 +103,8 @@
 ;;;
 ;;; SSE: event names (and FRAGMENT-EVENT ids) match [A-Za-z0-9_.:-]+, else CANVAS-ERROR.
 ;;; (sse-connect link) -> (:hx-ext "sse" :sse-connect url), NIL when the URL is NIL.
-;;; (sse-swap event &key target swap) -> (:sse-swap event [:hx-target t] [:hx-swap s]).
+;;; (sse-swap event &key target swap) -> (:sse-swap event [:hx-target t] [:hx-swap s]);
+;;; EVENT may be a list of names (0.15.0, #38): joined with ",", duplicates dropped.
 ;;; (sse-close event) -> (:sse-close event).
 ;;; (fragment-event event tree &key id) -> stack-sse:sse-event, :event EVENT,
 ;;; :data (TO-HTML TREE), :id ID.
@@ -258,11 +259,19 @@
                              (t "true")))))
 
 (defparameter +key-modifiers+
-  '(("ctrl" . "Ctrl") ("control" . "Ctrl") ("alt" . "Alt") ("shift" . "Shift") ("meta" . "Meta"))
+  '(("mod" . "Mod") ("ctrl" . "Ctrl") ("control" . "Ctrl")
+    ("alt" . "Alt") ("option" . "Alt") ("opt" . "Alt") ("shift" . "Shift")
+    ("meta" . "Meta") ("cmd" . "Meta") ("command" . "Meta") ("super" . "Meta") ("win" . "Meta"))
   "KEY-CHORD modifier spellings (case-insensitive) -> canonical modifier.")
 
-(defparameter +key-modifier-order+ '("Ctrl" "Alt" "Shift" "Meta")
+(defparameter +key-modifier-order+ '("Mod" "Ctrl" "Alt" "Shift" "Meta")
   "The order KEY-CHORD prints modifiers in.")
+
+(defun %chord-string (modifiers key)
+  "MODIFIERS (canonical, any order, repeats allowed) and KEY as a chord."
+  (format nil "~{~A+~}~A"
+          (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
+          key))
 
 (defun %one-character-p (string)
   "STRING is one base character (a letter, number, punctuation mark or symbol) and
@@ -316,14 +325,98 @@ one character above ASCII, letters in lower case. SHIFT-P: Shift may go with it.
       (when (and (member "Shift" modifiers :test #'string=) (not shift-p))
         (%canvas-error "invalid key chord ~S: with Shift the browser reports the shifted character"
                        string))
-      (format nil "~{~A+~}~A"
-              (remove-if-not (lambda (m) (member m modifiers :test #'string=)) +key-modifier-order+)
-              key))))
+      (%chord-string modifiers key))))
 
 (defun key-chord-p (string)
   "0.9.0 (#36): the canonical chord of STRING, or NIL where KEY-CHORD would signal. Never signals."
   (handler-case (key-chord string)
     (canvas-error () nil)))
+
+;;; ---- 0.15.0 (#43, #44, #46) ----
+;;; Mod (#44): a fifth modifier, Meta (Command) on an Apple platform and Ctrl
+;;; elsewhere. KEY-CHORD keeps it ("mod+S" -> "Mod+s"), first in the order: only the
+;;; view knows its platform. A view resolves it before it compares:
+;;;   (resolve-key-chord chord platform) -> the canonical chord without Mod.
+;;; PLATFORM is :APPLE or :OTHER. "Mod+Ctrl+s" is a chord; on :OTHER it is "Ctrl+s".
+;;; canvas-keys.js does the same with the browser's platform and sends the chord as
+;;; :KEYS has it, so a handler compares "Mod+s" on every platform.
+;;; Spellings: cmd, command, super, win -> Meta; option, opt -> Alt.
+;;;
+;;; Sequences (#43): strokes pressed one after another. A sequence is a non-empty
+;;; list of canonical chords; its string has one space between them ("Ctrl+k Ctrl+s").
+;;;   (key-sequence designator) -> the list. DESIGNATOR is that string or a list of
+;;;   chord strings; one chord gives a list of one. Anything else -> CANVAS-ERROR.
+;;;   (key-sequence-p designator) -> the list, or NIL where KEY-SEQUENCE signals.
+;;;   (key-sequence-string designator) -> the string.
+;;; No limit on the length. KEY-CHORD still refuses a space, and :KEYS and
+;;; data-canvas-keys still mean alternatives: never put a sequence string there (nor
+;;; in aria-keyshortcuts, where a space means "or" too).
+;;;
+;;; Events (#46): (key-event-chord key &key ctrl alt shift meta composing) -> the
+;;; chord of a key press, or NIL when it has none; canvas-keys.js's chord(e) in Lisp.
+;;; KEY is a KeyboardEvent.key string (UI Events). A named key that KEY-CHORD does not
+;;; know ("F13") comes back as it is.
+;;; (key-chord-vectors-pathname) -> vectors/key-chords.json: rows that every
+;;; implementation of the grammar can run, in any language (vectors/README.md).
+
+(defun resolve-key-chord (chord platform)
+  "CHORD, canonical, with Mod replaced: by Meta on the PLATFORM :APPLE, by Ctrl on :OTHER."
+  (unless (member platform '(:apple :other))
+    (%canvas-error "a platform is :APPLE or :OTHER, not ~S" platform))
+  (let* ((tokens (%split (key-chord chord) #\+))
+         (modifiers (butlast tokens)))
+    (%chord-string (substitute (if (eq platform :apple) "Meta" "Ctrl") "Mod" modifiers
+                               :test #'string=)
+                   (car (last tokens)))))
+
+(defun key-sequence (designator)
+  "The key sequence DESIGNATOR as a list of canonical chords:
+(key-sequence \"ctrl+K ctrl+s\") -> (\"Ctrl+k\" \"Ctrl+s\"). A list of chord strings does too."
+  (cond ((stringp designator) (mapcar #'key-chord (%split designator #\Space)))
+        ((and (consp designator) (%proper-list-p designator)) (mapcar #'key-chord designator))
+        (t (%canvas-error "a key sequence is a string or a list of key chords: ~S" designator))))
+
+(defun key-sequence-p (designator)
+  "The canonical chords of DESIGNATOR, or NIL where KEY-SEQUENCE would signal. Never signals."
+  (handler-case (key-sequence designator)
+    (canvas-error () nil)))
+
+(defun key-sequence-string (designator)
+  "The key sequence DESIGNATOR as one string, a space between the chords."
+  (format nil "~{~A~^ ~}" (key-sequence designator)))
+
+(defparameter +keys-without-chord+
+  '("Shift" "Control" "Alt" "Meta" "AltGraph" "CapsLock" "Dead" "Unidentified" "Process")
+  "KeyboardEvent.key values that are no chord (IGNORED in canvas-keys.js).")
+
+(defun key-event-chord (key &key ctrl alt shift meta composing)
+  "The chord of the key press KEY (a KeyboardEvent.key string) with its modifier flags, or NIL
+when it has none: a modifier alone, a dead key, a press that belongs to a composition."
+  (check-type key string)
+  (unless (or composing (string= key "") (member key +keys-without-chord+ :test #'string=))
+    (flet ((mark-p (char)
+             (and (> (char-code char) 127)
+                  (char= #\M (char (symbol-name (stack-unicode:general-category (char-code char)))
+                                   0)))))
+      (let* ((key (stack-unicode:normalize key :form :nfc))
+             (single (and (not (mark-p (char key 0))) (every #'mark-p (subseq key 1))))
+             (lower (stack-unicode:downcase key))
+             (letter (and single (string/= lower (stack-unicode:upcase key)))))
+        (%chord-string (remove nil (list (and ctrl "Ctrl")
+                                         (and alt "Alt")
+                                         ;; "?" already says Shift
+                                         (and shift
+                                              (or letter (not single) (string= key " "))
+                                              "Shift")
+                                         (and meta "Meta")))
+                       (cond ((string= key " ") "Space")
+                             ((string= key "+") "Plus")
+                             (letter (stack-unicode:normalize lower :form :nfc))
+                             (t key)))))))
+
+(defun key-chord-vectors-pathname ()
+  "The pathname of the chord test vectors, a JSON file (vectors/README.md)."
+  (asdf:system-relative-pathname "canvas-protocol" "vectors/key-chords.json"))
 
 (defun %listens-for-keys-p (trigger)
   "One comma-separated spec of TRIGGER, trimmed, has +CANVAS-KEY-EVENT+ as its
@@ -442,8 +535,17 @@ first space-separated token."
     (when url
       (list :hx-ext "sse" :sse-connect url))))
 
+(defun %event-names (names)
+  "NAMES, a list of event names, as the comma list of htmx's SSE extension."
+  (unless (and names (%proper-list-p names))
+    (%canvas-error "not an event name or a list of them: ~S" names))
+  ;; a name given twice would swap twice
+  (format nil "~{~A~^,~}"
+          (remove-duplicates (mapcar #'%event-name names) :test #'string= :from-end t)))
+
 (defun sse-swap (event &key target swap)
-  (append (list :sse-swap (%event-name event))
+  "Attribute plist to swap in the data of EVENT, an event name or a list of them."
+  (append (list :sse-swap (if (listp event) (%event-names event) (%event-name event)))
           (when target (list :hx-target (%string-option :target target)))
           (when swap (list :hx-swap (hx-swap-value swap)))))
 

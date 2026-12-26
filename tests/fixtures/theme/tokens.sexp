@@ -73,7 +73,7 @@
  (:indent :length "14px")
  (:divider :length "3px")
  (:icon :em "1.25em")
- (:none :length "0")
+ (:none :length "0px")
  (:gap-xs :length "4px")
  (:gap-m :length "8px")
  (:gap-card :length "10px")

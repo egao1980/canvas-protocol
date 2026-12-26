@@ -15,10 +15,27 @@
   (:documentation "A renderer cannot draw an operation (RENDER-UNSUPPORTED). Restarts:
 SKIP-OPERATION leaves it out, USE-PLACEHOLDER draws the outline of its bounds, or clips to them.")
   (:report (lambda (c s)
-             (format s "~S cannot draw operation ~D, ~S: no support for ~S"
-                     (unsupported-draw-operation-renderer c) (unsupported-draw-operation-index c)
+             ;; the class and not the object: a report is the same in every run
+             (format s "~A cannot draw operation ~D, ~S: no support for ~S"
+                     (symbol-name (class-name (class-of (unsupported-draw-operation-renderer c))))
+                     (unsupported-draw-operation-index c)
                      (first (unsupported-draw-operation-operation c))
                      (unsupported-draw-operation-feature c)))))
+
+(defun %invoke-if-found (name condition)
+  "Invoke the restart NAME that applies to CONDITION; with none, NIL."
+  (let ((restart (find-restart name condition)))
+    (when restart (invoke-restart restart))))
+
+(defun skip-operation (&optional condition)
+  "Invoke the restart SKIP-OPERATION (RENDER-UNSUPPORTED), as CL:CONTINUE does its own: with
+CONDITION, the one that belongs to it; NIL when there is none."
+  (%invoke-if-found 'skip-operation condition))
+
+(defun use-placeholder (&optional condition)
+  "Invoke the restart USE-PLACEHOLDER (RENDER-UNSUPPORTED, and the rendering of a chart), as
+CL:CONTINUE does its own: with CONDITION, the one that belongs to it; NIL when there is none."
+  (%invoke-if-found 'use-placeholder condition))
 
 (defclass draw-renderer () ()
   (:documentation "Base class of what draws a draw list. A subclass has a method on
@@ -57,6 +74,17 @@ CANVAS-ERROR.")
              (append (%operation-features operation)
                      (when (eq kind :shadow) (list (first (second operation))))))))
 
+(defgeneric renderer-operation-unsupported-feature (renderer operation)
+  (:documentation "The feature of OPERATION that RENDERER cannot draw, or NIL when it can draw
+it. RESOLVE-DRAW-LIST asks it of every operation but :SAVE and :RESTORE, and what it answers is
+the FEATURE of the UNSUPPORTED-DRAW-OPERATION. The default is the first of the operation's
+features that RENDERER-UNSUPPORTED-FEATURES names. A method is for what depends on a value in
+the operation, such as the class of an :IMAGE's source: it answers a name of its own choice, or
+(call-next-method) for the declared features. A renderer that calls RESOLVE-DRAW-LIST then
+refuses both in one pass, in the order of the list and with its indices.")
+  (:method ((renderer draw-renderer) operation)
+    (%unsupported-feature operation (renderer-unsupported-features renderer))))
+
 (defun %check-unsupported (entries)
   "ENTRIES when it is a list of entries for RENDERER-UNSUPPORTED-FEATURES, else CANVAS-ERROR."
   (flet ((refuse (what)
@@ -81,11 +109,11 @@ CANVAS-ERROR.")
          (parts (rest operation))
          (clip (case (first operation)
                  (:clip-path (%operation-box :path parts measurer))
-                 (:clip-rounded-rect (%operation-box :rounded-rect parts measurer))))
-         (entries (%check-unsupported (renderer-unsupported-features renderer))))
+                 (:clip-rounded-rect (%operation-box :rounded-rect parts measurer)))))
+    (%check-unsupported (renderer-unsupported-features renderer))
     (if (eq :layer (first operation))
         (draw-operation-placeholder operation :measurer measurer)
-        (remove-if (lambda (stand-in) (%unsupported-feature stand-in entries))
+        (remove-if (lambda (stand-in) (renderer-operation-unsupported-feature renderer stand-in))
                    (if clip
                        (list (apply #'draw-clip-rect clip))
                        ;; a text that the measurer cannot lay out has no bounds to outline
@@ -100,10 +128,10 @@ operation here and establishes no restarts of its own.
 SKIP-OPERATION: nothing. USE-PLACEHOLDER: DRAW-OPERATION-PLACEHOLDER with the renderer's
 measurer; for a :CLIP-PATH or :CLIP-ROUNDED-RECT the :CLIP-RECT of its bounds, so that what
 follows stays inside them; for a text that the measurer cannot lay out, nothing. What stands in
-is never a thing that RENDERER-UNSUPPORTED-FEATURES names: then it is nothing, as with
-SKIP-OPERATION. A layer becomes ((:save)) by either, so the list stays balanced. A clip that
-becomes nothing no longer cuts what follows it, which is then drawn whole: a handler that must
-not let that happen declines, and the error stands."
+is never a thing that RENDERER-OPERATION-UNSUPPORTED-FEATURE refuses: then it is nothing, as
+with SKIP-OPERATION. A layer becomes ((:save)) by either, so the list stays balanced. A clip
+that becomes nothing no longer cuts what follows it, which is then drawn whole: a handler that
+must not let that happen declines, and the error stands."
   (restart-case (error 'unsupported-draw-operation :operation operation :index index
                                                    :renderer renderer :feature feature)
     (skip-operation ()
@@ -114,15 +142,18 @@ not let that happen declines, and the error stands."
       (%stand-in renderer operation))))
 
 (defun resolve-draw-list (renderer draw-list)
-  "DRAW-LIST, validated, with every operation that uses one of RENDERER's unsupported features
-replaced through RENDER-UNSUPPORTED. The features of an operation are DRAW-OPERATION-FEATURES
-and, of a shadow, the kind of its shape. A renderer may call it first and then draw only what
-it knows: nothing in the answer has an unsupported feature, but for the :SAVE of a layer."
+  "DRAW-LIST, validated, with every operation that RENDERER cannot draw, as
+RENDERER-OPERATION-UNSUPPORTED-FEATURE says, replaced through RENDER-UNSUPPORTED. The features
+of an operation are DRAW-OPERATION-FEATURES and, of a shadow, the kind of its shape. A renderer
+may call it first and then draw only what it knows: nothing in the answer has an unsupported
+feature, but for the :SAVE of a layer."
   (validate-draw-list draw-list)
-  (loop with unsupported = (%check-unsupported (renderer-unsupported-features renderer))
-        for operation in draw-list
+  (%check-unsupported (renderer-unsupported-features renderer))
+  (loop for operation in draw-list
         for index from 0
-        for feature = (%unsupported-feature operation unsupported)
+        ;; every renderer has these two: without one the list no longer balances
+        for feature = (unless (member (first operation) '(:save :restore))
+                        (renderer-operation-unsupported-feature renderer operation))
         append (if feature
                    (render-unsupported renderer operation index :feature feature)
                    (list operation))))

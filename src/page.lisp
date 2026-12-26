@@ -47,8 +47,9 @@
 ;;; (hx-trigger / data-hx-trigger containing "["), :js-vals (hx-vals starting
 ;;; "js:", or hx-vars). A <script src> with no content is fine.
 ;;; 0.7.0 (#8): :inline-style-element (a <style> element, attribute NIL).
-;;; POLICY (CSP header text, default +CANVAS-CSP+) decides the two style
-;;; kinds as a browser does: STYLE-SRC below. A page's own head <style>
+;;; POLICY (CSP header text, default +CANVAS-CSP+) decides the style kinds and,
+;;; from 0.15.0 (#29), :inline-script, :event-handler and :javascript-url as a
+;;; browser does: INLINE CHECKS below. A page's own head <style>
 ;;; (PAGE :stylesheet :inline, FREEZE) is reported too when a whole document
 ;;; is scanned: under style-src 'self' the browser blocks it.
 ;;;
@@ -107,9 +108,29 @@
 ;;; modified); ELEMENT-FILTER gets each html-element and returns
 ;;; (values keep-p attribute-alist).
 
+;;; SAFE-HTML (0.15.0, canvas-protocol#26). A STACK-HTML:SAFE-HTML value, such as what
+;;; template-backend-html renders, is an html-node: RENDER passes it on and TO-HTML writes
+;;; its markup verbatim. Its maker vouches for the text, not for the CSP, so what scans or
+;;; rebuilds a tree (CSP-VIOLATIONS, PAGE, STRIP-VIOLATIONS, NEUTRALIZE, FREEZE) reads the
+;;; markup with STACK-HTML:PARSE and treats what it finds as any other node. That needs an
+;;; html-protocol backend (html-backend-plump): without one the parser's HTML-ERROR says so,
+;;; and nothing goes out unread. Markup with no "<" holds no element and needs none.
+
+(defun %markup-element-p (node)
+  "NODE is a SAFE-HTML whose markup may hold an element."
+  (and (stack-html:safe-html-p node)
+       (find #\< (stack-html:safe-html-string node))))
+
+(defun %markup-nodes (node)
+  "The nodes that the markup of the SAFE-HTML NODE stands for."
+  (stack-html:html-document-children (stack-html:parse (stack-html:safe-html-string node))))
+
 (defun %copy-tree (tree element-filter &key (keep-comments t))
   (labels ((copy (node)
-             (cond ((listp node) (loop for n in node for c = (copy n) when c collect c))
+             (cond ((listp node) (loop for n in node
+                                       for c = (copy n)
+                                       ;; a SAFE-HTML becomes a list
+                                       append (if (listp c) c (list c))))
                    ((stack-html:html-document-p node)
                     (stack-html:make-html-document
                      :children (copy (stack-html:html-document-children node))))
@@ -121,6 +142,7 @@
                          (stack-html:html-element-name node)
                          :attributes attributes
                          :children (copy (stack-html:html-element-children node))))))
+                   ((%markup-element-p node) (copy (%markup-nodes node)))
                    ((stack-html:html-text-p node) (%text (stack-html:html-text-data node)))
                    ((stack-html:html-comment-p node)
                     (when keep-comments
@@ -141,30 +163,43 @@ check folds case itself."
         collect (cons (stack-html:canonical-attribute-name name)
                       (if (stringp value) value (princ-to-string value)))))
 
-;;; STYLE-SRC (0.7.0, canvas-protocol#8): the style kinds follow CSP Level 3
+;;; INLINE CHECKS (0.7.0 styles, #8; 0.15.0 scripts, #29) follow CSP Level 3
 ;;; (https://www.w3.org/TR/CSP3/), checked against headless Chrome
-;;; (tests/fixtures/csp-style). POLICY is header text: policies split at ",",
-;;; directives at ";", tokens at ASCII whitespace; directive names fold case
-;;; and the first of a repeated directive wins. NIL means +CANVAS-CSP+.
-;;; An inline <style> element (any namespace, empty too) is checked on
-;;; style-src-elem, a style attribute on style-src-attr; each falls back to
-;;; style-src, then default-src; no such directive allows it. Every policy
-;;; must allow it (a comma list is several enforced policies). Source list:
-;;;   'unsafe-inline' allows all, unless the list also has a nonce or hash;
-;;;   'nonce-V' allows an element whose nonce attribute is V (never an attribute);
+;;; (tests/fixtures/csp-style, csp-script). POLICY is header text: policies split
+;;; at ",", directives at ";", tokens at ASCII whitespace; directive names fold
+;;; case and the first of a repeated directive wins. NIL means +CANVAS-CSP+.
+;;; What is checked, and by which directive:
+;;;   a <style> element (any namespace, empty too)    style-src-elem
+;;;   a style attribute                               style-src-attr
+;;;   :inline-script                                  script-src-elem
+;;;   :event-handler, an on* attribute                script-src-attr
+;;;   :javascript-url                                 script-src-elem
+;;; Each falls back to style-src / script-src, then default-src; no such directive
+;;; allows it. Every policy must allow it (a comma list is several enforced
+;;; policies). Source list:
+;;;   'unsafe-inline' allows all, unless the list also has a nonce or hash, or for
+;;;     scripts 'strict-dynamic';
+;;;   'nonce-V' allows an element whose nonce attribute is V (never an attribute;
+;;;     never a <script> with "<script" or "<style" in an attribute);
 ;;;   'sha256-V' / 'sha384-V' / 'sha512-V' (algorithm in any case) allow an
 ;;;     element whose text content (UTF-8) has that digest, and an attribute
-;;;     value only when the list also has 'unsafe-hashes'. V is base64 or
-;;;     base64url, padding optional (Chrome accepts both);
-;;;   anything else ('self', 'none', hosts, unknown keywords) allows no inline style.
-;;; Keywords fold case. The decision is *STYLE-SRC-POLICY* (policy-protocol,
-;;; rule rules-and-logic): action the directive ("style-src-elem" or
-;;; "style-src-attr"), context facts (no-directive) (allow-all-inline)
-;;; (nonce-match) (hash-match) (unsafe-hashes). The script kinds do not read
-;;; POLICY: they stay fixed at script-src 'self'.
+;;;     value or a whole javascript: URL only when the list also has
+;;;     'unsafe-hashes'. V is base64 or base64url, padding optional (Chrome
+;;;     accepts both);
+;;;   anything else ('self', 'none', hosts, unknown keywords) allows nothing inline.
+;;; Keywords fold case. The decision is *CSP-INLINE-POLICY* (policy-protocol,
+;;; rule rules-and-logic): action the directive or "javascript-url", context facts
+;;; (no-directive) (allow-all-inline) (nonce-match) (hash-match) (unsafe-hashes).
+;;; POLICY does not decide the other kinds:
+;;; - :hx-on, :js-vals, :eval-trigger need eval, which +HTMX-CONFIG+ turns off
+;;;   whatever the server's policy says;
+;;; - :embed, and where a <script src> may come from.
+;;; Two reports are stricter than a browser, as before: a <script> with neither src
+;;; nor text, and one with a data type (application/json), count as inline scripts.
 ;;; 0.8.0 (#30): *CANVAS-CSP* (nodes.lisp) is the default POLICY of
 ;;; CSP-VIOLATIONS and :csp of PAGE; EL decides <style> elements and style
-;;; attributes by it at construction (%CANVAS-CSP-CHECK).
+;;; attributes by it at construction (%CANVAS-CSP-CHECK). EL refuses the script
+;;; kinds under every policy.
 
 (defparameter +canvas-csp+ "script-src 'self'; style-src 'self'"
   "The H8d-1 policy CSP-VIOLATIONS and PAGE check style against by default.")
@@ -196,10 +231,11 @@ check folds case itself."
 
 (defun %csp-source (token)
   "(values TYPE VALUE) of a source expression: TYPE :unsafe-inline,
-:unsafe-hashes, :nonce, :sha256, :sha384, :sha512 or NIL."
+:unsafe-hashes, :strict-dynamic, :nonce, :sha256, :sha384, :sha512 or NIL."
   (let ((n (length token)))
     (cond ((string-equal token "'unsafe-inline'") :unsafe-inline)
           ((string-equal token "'unsafe-hashes'") :unsafe-hashes)
+          ((string-equal token "'strict-dynamic'") :strict-dynamic)
           ((and (> n 2) (char= #\' (char token 0) (char token (1- n))))
            (let* ((inner (subseq token 1 (1- n)))
                   (dash (position #\- inner))
@@ -220,8 +256,8 @@ check folds case itself."
                                          :algorithm algorithm :backend (%crypto-backend))
                     :encoding :base64)))))
 
-(defun %style-src-facts (tokens source nonce)
-  "The context facts of one inline check against the source list TOKENS (STYLE-SRC)."
+(defun %inline-facts (tokens source nonce script-p)
+  "The context facts of one inline check against the source list TOKENS (INLINE CHECKS)."
   (let* ((sources (mapcar (lambda (token) (multiple-value-list (%csp-source token))) tokens))
          (hashes (remove-if-not (lambda (s) (member (first s) '(:sha256 :sha384 :sha512)))
                                 sources)))
@@ -229,6 +265,7 @@ check folds case itself."
             (list (and (assoc :unsafe-inline sources)
                        (not (assoc :nonce sources))
                        (null hashes)
+                       (not (and script-p (assoc :strict-dynamic sources)))
                        '("allow-all-inline"))
                   (and (assoc :unsafe-hashes sources) '("unsafe-hashes"))
                   (and nonce
@@ -238,45 +275,56 @@ check folds case itself."
                   (and (find-if (lambda (s) (%csp-digest= (first s) (second s) source)) hashes)
                        '("hash-match"))))))
 
-(defun %make-style-src-policy ()
+(defun %make-csp-inline-policy ()
   (stack-policy:make-policy
-   :name "style-src" :combining :last-match
+   :name "csp-inline" :combining :last-match
    :default '(forbid :id "blocked")
    :rules '((permit :id "no-directive" :when ("no-directive"))
             (permit :id "unsafe-inline" :when ("allow-all-inline"))
-            (permit :id "nonce" :action "style-src-elem" :when ("nonce-match"))
-            (permit :id "hash" :action "style-src-elem" :when ("hash-match"))
-            (permit :id "unsafe-hashes" :action "style-src-attr"
+            (permit :id "style-nonce" :action "style-src-elem" :when ("nonce-match"))
+            (permit :id "style-hash" :action "style-src-elem" :when ("hash-match"))
+            (permit :id "style-attribute-hash" :action "style-src-attr"
+                    :when (and ("hash-match") ("unsafe-hashes")))
+            (permit :id "script-nonce" :action "script-src-elem" :when ("nonce-match"))
+            (permit :id "script-hash" :action "script-src-elem" :when ("hash-match"))
+            (permit :id "handler-hash" :action "script-src-attr"
+                    :when (and ("hash-match") ("unsafe-hashes")))
+            (permit :id "url-hash" :action "javascript-url"
                     :when (and ("hash-match") ("unsafe-hashes"))))))
 
-(defparameter *style-src-policy* (%make-style-src-policy)
-  "The inline style decision as a policy-protocol policy (STYLE-SRC above).")
+(defparameter *csp-inline-policy* (%make-csp-inline-policy)
+  "The decision on an inline style or script as a policy-protocol policy (INLINE CHECKS above).")
 
-(defparameter +style-src-fallbacks+
-  '(("style-src-elem" "style-src" "default-src")
-    ("style-src-attr" "style-src" "default-src"))
-  "CSP3 directive fallback lists of the two inline style checks.")
+(defparameter +csp-inline-directives+
+  '(("style-src-elem" "style-src-elem" "style-src" "default-src")
+    ("style-src-attr" "style-src-attr" "style-src" "default-src")
+    ("script-src-elem" "script-src-elem" "script-src" "default-src")
+    ("script-src-attr" "script-src-attr" "script-src" "default-src")
+    ("javascript-url" "script-src-elem" "script-src" "default-src"))
+  "Action of an inline check -> the CSP3 directives that decide it, the first present one wins.")
 
-(defun %style-checker (policy)
-  "POLICY (header text or NIL) -> a function (directive source nonce) -> true
-when every policy allows that inline style (STYLE-SRC above)."
+(defun %inline-checker (policy)
+  "POLICY (header text or NIL) -> a function (action source nonce) -> true when
+every policy allows that inline style or script (INLINE CHECKS above)."
   (let ((policies (%parse-csp (or policy +canvas-csp+)))
         (cache (make-hash-table :test #'equal)))
-    (lambda (directive source nonce)
-      (loop for directives in policies
-            for tokens = (loop for name in (assoc directive +style-src-fallbacks+ :test #'string=)
-                               thereis (assoc name directives :test #'string=))
+    (lambda (action source nonce)
+      (loop with script-p = (not (%prefix-p "style" action))
+            for directives in policies
+            for tokens = (loop for name in (rest (assoc action +csp-inline-directives+
+                                                        :test #'string=))
+                                 thereis (assoc name directives :test #'string=))
             for context = (if tokens
-                              (%style-src-facts (cdr tokens) source nonce)
+                              (%inline-facts (cdr tokens) source nonce script-p)
                               '(("no-directive")))
             always (eq :permit
                        (stack-policy:decision-effect
-                        (let ((key (cons directive context)))
+                        (let ((key (cons action context)))
                           (or (gethash key cache)
                               (setf (gethash key cache)
                                     (stack-policy:evaluate-policy
-                                     *style-src-policy*
-                                     (list :action directive :resource "inline"
+                                     *csp-inline-policy*
+                                     (list :action action :resource "inline"
                                            :context context)))))))))))
 
 (defun %text-content (element)
@@ -286,31 +334,51 @@ when every policy allows that inline style (STYLE-SRC above)."
                when (stack-html:html-text-p child)
                  collect (stack-html:html-text-data child))))
 
+(defun %element-nonce (element)
+  "ELEMENT's nonce. NIL for a <script> with \"<script\" or \"<style\" in an attribute: CSP3 takes
+that for a nonce stolen by unclosed markup before it."
+  (unless (and (string= "script" (%node-name (stack-html:html-element-name element)))
+               (loop for (name . value) in (%attribute-pairs element)
+                       thereis (some (lambda (text)
+                                       (or (search "<script" text :test #'char-equal)
+                                           (search "<style" text :test #'char-equal)))
+                                     (list name value))))
+    (stack-html:element-attr element "nonce")))
+
 (defun %csp-element-kind (element check)
-  "CSP violation KIND of ELEMENT itself under the style CHECK, or NIL."
-  (or (%element-violation element)
-      (and (string= "style" (%node-name (stack-html:html-element-name element)))
-           (not (funcall check "style-src-elem" (%text-content element)
-                         (stack-html:element-attr element "nonce")))
-           :inline-style-element)))
+  "CSP violation KIND of ELEMENT itself under the inline CHECK, or NIL."
+  (flet ((allowed-p (action)
+           (funcall check action (%text-content element) (%element-nonce element))))
+    (let ((kind (%element-violation element)))
+      (cond ((eq kind :inline-script) (if (allowed-p "script-src-elem") nil kind))
+            (kind)
+            ((and (string= "style" (%node-name (stack-html:html-element-name element)))
+                  (not (allowed-p "style-src-elem")))
+             :inline-style-element)))))
 
 (defun %csp-attribute-kind (name value check)
-  "CSP violation KIND of the attribute NAME = VALUE under the style CHECK, or NIL."
-  (let ((kind (%attribute-violation name value)))
-    (if (and (eq kind :inline-style) (funcall check "style-src-attr" value nil))
+  "CSP violation KIND of the attribute NAME = VALUE under the inline CHECK, or NIL."
+  (let* ((kind (%attribute-violation name value))
+         (action (case kind
+                   (:inline-style "style-src-attr")
+                   (:event-handler "script-src-attr")
+                   (:javascript-url "javascript-url"))))
+    (if (and action (funcall check action value nil))
         nil
         kind)))
 
-(defun %canvas-csp-check (directive source nonce)
-  "The style check of *CANVAS-CSP*, for EL. Parses the policy per call: EL only
-asks about a style it would otherwise refuse."
-  (funcall (%style-checker *canvas-csp*) directive source nonce))
+(defun %canvas-csp-check (action source nonce)
+  "The inline check of *CANVAS-CSP* for EL, which makes no inline script under any
+policy. Parses the policy per call: EL only asks about a style it would otherwise refuse."
+  (and (%prefix-p "style" action)
+       (funcall (%inline-checker *canvas-csp*) action source nonce)))
 
 (defun csp-violations (tree &key (policy *canvas-csp*))
-  (let ((check (%style-checker policy))
+  (let ((check (%inline-checker policy))
         (found '()))
     (labels ((walk (node)
                (cond ((listp node) (mapc #'walk node))
+                     ((%markup-element-p node) (walk (%markup-nodes node)))
                      ((stack-html:html-document-p node)
                       (mapc #'walk (stack-html:html-document-children node)))
                      ((stack-html:html-element-p node)
@@ -328,7 +396,7 @@ asks about a style it would otherwise refuse."
 
 (defun %strip-violations (tree &optional policy)
   "Fresh TREE without the elements and attributes CSP-VIOLATIONS reports."
-  (let ((check (%style-checker policy)))
+  (let ((check (%inline-checker policy)))
     (%copy-tree tree
                 (lambda (element)
                   (if (%csp-element-kind element check)

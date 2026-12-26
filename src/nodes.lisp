@@ -104,8 +104,9 @@
 (defvar *canvas-csp* nil
   "0.8.0 (#30): the server's CSP header text, NIL meaning +CANVAS-CSP+. EL (and
 component :attrs), CSP-VIOLATIONS (default :policy) and PAGE (default :csp)
-decide <style> elements and style attributes by it, through *STYLE-SRC-POLICY*.
-Bind it to emit a nonced or hashed <style>. Script kinds do not read it.")
+decide <style> elements and style attributes by it, through *CSP-INLINE-POLICY*.
+Bind it to emit a nonced or hashed <style>. CSP-VIOLATIONS and PAGE judge inline
+scripts by it too (0.15.0, #29); EL refuses them under every policy.")
 
 (declaim (ftype function %csp-element-kind %csp-attribute-kind %canvas-csp-check))
 
@@ -264,8 +265,16 @@ allows them, style attributes and <style> elements (0.8.0, #30)."
   (:documentation "Base class of canvas components. RENDER turns one into a tree."))
 
 (defgeneric validate-component (component)
-  (:documentation "Signal CANVAS-ERROR when COMPONENT's options are invalid; return it.
-Called by every constructor."))
+  (:documentation "Signal CANVAS-ERROR when an option that COMPONENT was given is invalid;
+return it. A missing option is no error here (COMPONENT-MISSING-OPTIONS). Called by every
+constructor."))
+
+(defgeneric component-missing-options (component)
+  (:documentation "The options that COMPONENT needs and was not given, as keywords: (:alt) for
+an IMAGE with no text for those who cannot see it, (:target) for a LINK to nowhere, else NIL.
+Every constructor refuses such a component with a CANVAS-ERROR. Who makes a subclass with
+MAKE-INSTANCE can ask, and report it in a way of its own.")
+  (:method ((component component)) '()))
 
 (defmethod validate-component ((component component))
   component)
@@ -285,4 +294,8 @@ Called by every constructor."))
   (append (list :id (component-id component)) own (component-attrs component)))
 
 (defun %make (class &rest initargs)
-  (validate-component (apply #'make-instance class initargs)))
+  (let* ((component (validate-component (apply #'make-instance class initargs)))
+         (missing (component-missing-options component)))
+    (when missing
+      (%canvas-error "~(~A~) needs ~{~S~^, ~}" class missing))
+    component))

@@ -135,4 +135,5 @@ Restart USE-VALUE: its value is returned as the function's own result.")
                      (canvas-unknown-token-name c) (canvas-error-message c)))))
 
 (defun %theme-error (control &rest args)
-  (error 'canvas-theme-error :message (apply #'format nil control args)))
+  (error 'canvas-theme-error :message (let ((*print-pretty* nil))
+                                        (apply #'format nil control args))))

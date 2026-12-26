@@ -179,6 +179,39 @@
   (ok (signals (setf *un-sink* (link "x" "/home" :attrs '(:style "color:red"))) 'canvas-csp-error))
   (ok (signals (setf *un-sink* (image "logo.png" :alt "" :attrs '(:onerror "x"))) 'canvas-csp-error)))
 
+(deftest leaves-with-a-missing-option
+  ;; 0.15.0 (#39): the checks of what was given, apart from what is missing
+  (let ((image (make-instance 'image :source "a.png" :width 3))
+        (link (make-instance 'link :label "L" :target nil)))
+    (ok (eq image (validate-component image)))
+    (ok (eq link (validate-component link)))
+    (ok (equal '(:alt) (component-missing-options image)))
+    (ok (equal '(:target) (component-missing-options link)))
+    (ok (string= (dq "<img src='/a/a.png' width='3'>") (html image)))
+    (ok (string= "<a>L</a>" (html link))))
+  (ok (null (component-missing-options (image "a.png" :alt ""))))
+  (ok (null (component-missing-options (heading "H"))))
+  (dolist (bad (list (make-instance 'image :source "a" :width "x")
+                     (make-instance 'image :source "a" :alt 42)
+                     (make-instance 'link :label "L" :target nil :id 5)))
+    (ok (signals (validate-component bad) 'canvas-error)))
+  (ok (equal '("Canvas error: image needs :ALT" "Canvas error: link needs :TARGET")
+             (mapcar (lambda (make) (handler-case (funcall make)
+                                      (canvas-error (c) (princ-to-string c))))
+                     (list (lambda () (image "a.png")) (lambda () (link "L" nil)))))))
+
+(deftest link-to-another-host
+  ;; 0.15.0 (#39): "/" is a path of this site
+  (dolist (target (list "//host/x" "/\\host" "//" (format nil "/~C/host" #\Tab)
+                        (format nil "/~C/host" #\Newline) " /x"))
+    (ok (signals (setf *un-sink* (link "x" target)) 'canvas-error) (format nil "~S" target)))
+  (dolist (target '("/" "/a//b" "/a\\b" "#//" "https://host//x"))
+    (ok (link "x" target) target)))
+
+(deftest empty-description
+  ;; 0.15.0 (#39)
+  (ok (string= (html (text-input "n")) (html (text-input "n" :description "")))))
+
 (deftest leaf-readers
   (let ((h (heading "T")))
     (ok (typep h 'component))

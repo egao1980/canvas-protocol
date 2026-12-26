@@ -13,7 +13,7 @@
 ;;;   the SHA-256 of the bytes served (0.11.0).
 ;;; An unknown name -> CANVAS-ASSET-NOT-FOUND (restart USE-VALUE: octets/value to return).
 ;;; THEME-STYLESHEET theme -> octets; method (eql :placeholder) = assets/canvas.css;
-;;;   an unknown theme -> CANVAS-ERROR. H4h-0b adds (eql :engels) and makes it the default.
+;;;   an unknown theme -> CANVAS-ERROR. (eql :engels): canvas-protocol/engels (0.15.0).
 ;;; CANVAS-STYLESHEET -> (THEME-STYLESHEET *CANVAS-THEME*) decoded as UTF-8.
 ;;; 0.2.0 (HX2) adds "canvas-keys.js" (first-party, MIT): the keyboard
 ;;; bindings behind HX-GET / HX-POST :keys, loaded by (PAGE body :keys t).
@@ -293,13 +293,18 @@ Registrations inside BODY do not outlive it; the built-in assets stay."
      ,@body))
 
 (defgeneric theme-stylesheet (theme)
-  (:documentation "Stylesheet octets for THEME (served as canvas.css)."))
+  (:documentation "Stylesheet octets for THEME (served as canvas.css). They may be a vector held
+in the image: do not modify it. (asset-bytes \"canvas.css\") is a copy."))
 
 (defmethod theme-stylesheet ((theme t))
   (%canvas-error "unknown canvas theme ~S (no THEME-STYLESHEET method)" theme))
 
 (defmethod theme-stylesheet ((theme (eql :placeholder)))
-  (copy-seq (%stored-octets "canvas.css")))
+  (%stored-octets "canvas.css"))
+
+(defgeneric %theme-stylesheet-sha256 (theme)
+  (:documentation "Lowercase hex SHA-256 of (THEME-STYLESHEET THEME).")
+  (:method (theme) (%octets-sha256 (theme-stylesheet theme))))
 
 (defun asset-names ()
   (sort (append (mapcar #'car *asset-table*) (mapcar #'car *app-assets*)) #'string<))
@@ -313,10 +318,8 @@ For serving large assets without a copy per request; ASSET-BYTES copies."
           (t (%stored-octets (getf plist :file))))))
 
 (defun asset-bytes (name)
-  (%with-asset (plist name)
-    (if (string= name "canvas.css")
-        (theme-stylesheet *canvas-theme*)
-        (copy-seq (or (getf plist :octets) (%stored-octets (getf plist :file)))))))
+  "NAME's bytes, a fresh vector. ASSET-OCTETS does not copy."
+  (copy-seq (asset-octets name)))
 
 (defun asset-content-type (name)
   (%with-asset (plist name)
@@ -328,7 +331,7 @@ For serving large assets without a copy per request; ASSET-BYTES copies."
   (%with-asset (plist name)
     (cond ((getf plist :sha256))
           ((and (string= name "canvas.css") (not (eq *canvas-theme* :placeholder)))
-           (%octets-sha256 (theme-stylesheet *canvas-theme*)))
+           (%theme-stylesheet-sha256 *canvas-theme*))
           (t (cdr (assoc (getf plist :file) *asset-sums* :test #'string=))))))
 
 (defun asset-info (name)

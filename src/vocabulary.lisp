@@ -24,8 +24,9 @@
 ;;;           alt="" aria-hidden="true"; NAME satisfies ASSET-NAME-P
 ;;; link      <a [href="URL"]>label</a>; TARGET a CANVAS-LINK, or a string (the
 ;;;           href as given) that *LINK-TARGET-POLICY* permits: it starts with
-;;;           "http://", "https://", "mailto:", "/" or "#" (case-sensitive);
-;;;           anything else, "javascript:" too -> CANVAS-ERROR
+;;;           "http://", "https://", "mailto:", "/" or "#" (case-sensitive), and
+;;;           not with "//" or "/\" (another host), with no tab, newline or leading
+;;;           blank; anything else, "javascript:" too -> CANVAS-ERROR
 ;;; item-list <ul><li>item</li>...</ul>, <ol> when ORDERED; ITEMS a list, each
 ;;;           item anything RENDER accepts (an item that is a list is one <li>)
 ;;;
@@ -142,11 +143,14 @@
   (let ((source (image-source c)))
     (unless (or (canvas-link-p source) (and (stringp source) (plusp (length source))))
       (%canvas-error "image source must be an asset name or a canvas-link: ~S" source)))
-  (unless (stringp (image-alt c))
-    (%canvas-error "image needs :alt, a string (\"\" for decoration), not ~S" (image-alt c)))
+  (unless (or (null (image-alt c)) (stringp (image-alt c)))
+    (%canvas-error "image :alt must be a string (\"\" for decoration), not ~S" (image-alt c)))
   (when (image-width c) (%check-integer "image width" (image-width c) 1))
   (when (image-height c) (%check-integer "image height" (image-height c) 1))
   (call-next-method))
+
+(defmethod component-missing-options ((c image))
+  (unless (image-alt c) '(:alt)))
 
 (defmethod render ((c image))
   (let ((source (image-source c)))
@@ -185,29 +189,39 @@
   (%make 'link :label label :target target :id id :attrs attrs))
 
 (defparameter *link-target-policy*
-  (stack-policy:make-policy
-   :name "link-target" :combining :forbid-overrides
-   :default '(forbid :id "link-target")
-   :rules (loop for prefix in '("http://" "https://" "mailto:" "/" "#")
-                collect `(permit :id ,(%str "link-target/" prefix)
-                                 :action "href"
-                                 :resource (:glob ,(%str prefix "*")))))
-  "What a LINK's string target may be: one permit per prefix (case-sensitive),
-else the named default forbid.")
+  (flet ((rules (effect id prefixes)
+           (loop for prefix in prefixes
+                 collect `(,effect :id ,(%str id prefix)
+                           :action "href"
+                           :resource (:glob ,(%str prefix "*"))))))
+    (stack-policy:make-policy
+     :name "link-target" :combining :forbid-overrides
+     :default '(forbid :id "link-target")
+     :rules (append (rules 'permit "link-target/" '("http://" "https://" "mailto:" "/" "#"))
+                    ;; 0.15.0 (#39): "/" stays on the site, and these name a host
+                    (rules 'forbid "link-target/host" '("//" "/\\")))))
+  "What a LINK's string target may be: one permit per prefix (case-sensitive) and a forbid
+for \"//\" and \"/\\\", else the named default forbid.")
 
 (defun %link-target-permitted-p (target)
-  "*LINK-TARGET-POLICY* permits the string TARGET as an href."
-  (eq :permit (stack-policy:decision-effect
-               (stack-policy:evaluate-policy
-                *link-target-policy* (list :action "href" :resource target)))))
+  "*LINK-TARGET-POLICY* permits the string TARGET as an href, and a browser reads it as it is
+written: it drops tabs, newlines and leading blanks, which could hide a \"//\"."
+  (and (string= target (%url-scheme-text target))
+       (eq :permit (stack-policy:decision-effect
+                    (stack-policy:evaluate-policy
+                     *link-target-policy* (list :action "href" :resource target))))))
 
 (defmethod validate-component ((c link))
   (let ((target (link-target c)))
-    (unless (or (canvas-link-p target)
+    (unless (or (null target)
+                (canvas-link-p target)
                 (and (stringp target) (%link-target-permitted-p target)))
-      (%canvas-error "link target must be a canvas-link or start with one of ~{~S~^, ~}: ~S"
+      (%canvas-error "link target must be a canvas-link or start with one of ~{~S~^, ~}, not with \"//\": ~S"
                      '("http://" "https://" "mailto:" "/" "#") target)))
   (call-next-method))
+
+(defmethod component-missing-options ((c link))
+  (unless (link-target c) '(:target)))
 
 (defmethod render ((c link))
   (let ((target (link-target c)))

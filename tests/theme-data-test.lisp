@@ -172,7 +172,7 @@ the comment before the chart rules."
       (ok (string= "#010203" (theme-css-value th :a)))
       (ok (string= "rgba(1, 2, 3, 0.25)" (theme-css-value th :b)))
       (ok (string= "#000000" (theme-css-value th :b :scheme :dark)))
-      (ok (string= "0" (theme-css-value th :c)))
+      (ok (string= "0px" (theme-css-value th :c)))
       (ok (string= "2.5px" (theme-css-value th :d)))
       (ok (string= "4px" (theme-css-value th :e)))
       (ok (string= "1px 2px 3px 4px" (theme-css-value th :f)))
@@ -226,10 +226,45 @@ the comment before the chart rules."
         "no other :root rule but the chart colours'")
     (ok (= 0 (%count-of ":root {" sheet)) "no hand-written :root block is left")))
 
+;; The changes of the look since 0.10.0: (OLD . NEW), each once in the rules of 0.10.0.
+;; 0.15.0 (#53): a disabled control does not react to the pointer, as the theme's masks
+;; say. :where() adds no specificity, so no other rule wins or loses.
+(defparameter *look-changes*
+  '(("input:not([type=\"checkbox\"]):not([type=\"radio\"]):hover, select:hover, textarea:hover {"
+     . "input:not([type=\"checkbox\"]):not([type=\"radio\"]):hover:where(:enabled), select:hover:where(:enabled), textarea:hover:where(:enabled) {")
+    ;; #54: a length of zero has its unit; the computed value is the same
+    ("{ border: 0; border-radius: 0; padding: 0; }"
+     . "{ border: 0px; border-radius: 0px; padding: 0; }")
+    ("
+button:hover {" . "
+button:hover:where(:enabled) {")
+    ("
+button:active {" . "
+button:active:where(:enabled) {")
+    ("
+button[type=\"submit\"]:hover {" . "
+button[type=\"submit\"]:hover:where(:enabled) {")
+    ("
+button[disabled]:hover { background: var(--raised); }" . "")
+    ("
+[role=\"tab\"]:hover {" . "
+[role=\"tab\"]:hover:where(:enabled) {")
+    ("
+[role=\"toolbar\"] button:hover {" . "
+[role=\"toolbar\"] button:hover:where(:enabled) {")))
+
+(defun %look-of-0.10.0 ()
+  "The hand-written rules of 0.10.0 with *LOOK-CHANGES* made."
+  (let ((rules (%hand-rules (%theme-fixture-text "canvas-0.10.0.css"))))
+    (loop for (old . new) in *look-changes*
+          do (assert (= 1 (%count-of old rules)) () "not once in 0.10.0: ~A" old)
+             (setf rules (%replace-all rules old new)))
+    rules))
+
 (deftest theme-stylesheet-look-unchanged
   ;; The rules of the sheet, with each token added since 0.10.0 replaced by its value,
   ;; are the rules of 0.10.0 character for character: no declaration changed value.
-  (let* ((old (%hand-rules (%theme-fixture-text "canvas-0.10.0.css")))
+  (let* ((old (%look-of-0.10.0))
          (new (%hand-rules (canvas-stylesheet)))
          (added (nthcdr 24 (%expected-tokens)))
          ;; the parts of a checkbox, a radio button and a range that a browser draws

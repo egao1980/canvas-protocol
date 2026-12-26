@@ -50,7 +50,7 @@
    ;; page, csp, freeze
    #:page #:+htmx-config+ #:csp-violations #:neutralize #:freeze
    #:+canvas-csp+
-   #:*style-src-policy*
+   #:*csp-inline-policy*
    ;; engine SVG (0.2.0)
    #:svg-fragment #:+svg-namespace+ #:+xlink-namespace+ #:+svg-elements+
    #:+svg-attributes+ #:+svg-dropped-elements+ #:+svg-dropped-attributes+
@@ -78,7 +78,7 @@
    ;; theme.lisp
    #:*chart-palette-dark* #:chart-stylesheet #:chart-css
    ;; component validation and slot readers (0.4.0, export only)
-   #:validate-component #:validate-column
+   #:validate-component #:component-missing-options #:validate-column
    #:container-component #:component-children
    #:layout-gap #:stack-direction #:grid-columns
    #:card-title #:card-footer
@@ -273,6 +273,7 @@
    #:render-draw-list
    #:renderer-measurer
    #:renderer-unsupported-features
+   #:renderer-operation-unsupported-feature
    #:resolve-draw-list
    #:render-unsupported
    #:unsupported-draw-operation
@@ -304,6 +305,12 @@
    #:format-tick
    #:format-log-tick
    #:format-time-tick
-   #:format-time))
+   #:format-time
+   #:resolve-key-chord
+   #:key-sequence
+   #:key-sequence-p
+   #:key-sequence-string
+   #:key-event-chord
+   #:key-chord-vectors-pathname))
 
 (in-package #:canvas-protocol)

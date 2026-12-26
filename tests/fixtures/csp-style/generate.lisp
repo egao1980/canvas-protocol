@@ -1,12 +1,15 @@
-;;;; Generator of cases.sexp (canvas-protocol#8): the reference is headless Chrome.
+;;;; Generator of cases.sexp here (canvas-protocol#8) and in ../csp-script
+;;;; (canvas-protocol#29): the reference is headless Chrome.
 ;;;; Not part of any system. In an image with canvas-protocol and
 ;;;; browser-protocol/launch loaded:
 ;;;;   (load "tests/fixtures/csp-style/generate.lisp")
 ;;;;   (csp-style-fixture:generate)
+;;;;   (csp-style-fixture:generate :fixture "csp-script")
 ;;;; Each case is a file:// page: a collector <script> before the policy's
 ;;;; <meta http-equiv> tags (one per comma-separated policy), then the body.
 ;;;; The first securitypolicyviolation event per element is kept, in event
-;;;; order, as (:element TAG :directive EFFECTIVE-DIRECTIVE).
+;;;; order, as (:element TAG :directive EFFECTIVE-DIRECTIVE). A followed
+;;;; javascript: link has no element: Chrome names the document.
 
 (defpackage #:csp-style-fixture
   (:use #:cl)
@@ -41,16 +44,17 @@
 (defun violations (browser file)
   (stack-browser:navigate browser (format nil "file://~A" (namestring file)))
   (let ((rows (stack-browser:eval-js
-               browser "new Promise(function(r){setTimeout(function(){r(window.__v)},200)})")))
+               browser "new Promise(function(r){document.querySelectorAll('a[href]').forEach(function(a){a.click()});setTimeout(function(){r(window.__v)},200)})")))
     (loop for row across rows
           collect (list :element (aref row 0) :directive (aref row 1)
                         :blocked (aref row 2) :disposition (aref row 3)))))
 
-(defun generate ()
-  (let* ((input (with-open-file (in (merge-pathnames "cases-input.sexp" *directory*))
+(defun generate (&key (fixture "csp-style"))
+  (let* ((directory (merge-pathnames (format nil "../~A/" fixture) *directory*))
+         (input (with-open-file (in (merge-pathnames "cases-input.sexp" directory))
                   (let ((*read-eval* nil)) (read in))))
          (body (getf input :body))
-         (scratch (merge-pathnames "page.html" *directory*))
+         (scratch (merge-pathnames "page.html" directory))
          (results '()))
     (unwind-protect
          (stack-browser:with-browser (b)
@@ -64,7 +68,7 @@
                                                               :directive (getf v :directive))))
                           results)))
       (when (probe-file scratch) (delete-file scratch)))
-    (with-open-file (out (merge-pathnames "cases.sexp" *directory*) :direction :output
+    (with-open-file (out (merge-pathnames "cases.sexp" directory) :direction :output
                                                                     :if-exists :supersede
                                                                     :external-format :utf-8)
       (with-standard-io-syntax

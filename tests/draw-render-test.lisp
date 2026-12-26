@@ -125,6 +125,30 @@
                        1 5))
         "a text's placeholder is measured by the renderer's measurer")))
 
+(deftest restart-functions
+  ;; 0.15.0 (#58): skip-operation and use-placeholder are functions too, as CONTINUE is
+  (let* ((r (make-recording-renderer :unsupported '(:oval)))
+         (scene (list (draw-oval 0 0 8 8 *red*) (draw-rect 0 0 4 4 *red*))))
+    (flet ((drawn (restart)
+             (handler-bind ((unsupported-draw-operation restart))
+               (render-draw-list r scene :target))))
+      (ok (equal (rest scene) (drawn #'skip-operation)))
+      (ok (equal (%render-choosing r scene 'use-placeholder) (drawn #'use-placeholder)))
+      (ok (equal (rest scene) (drawn (lambda (c) (declare (ignore c)) (skip-operation))))
+          "the condition is optional")))
+  (ok (null (skip-operation)) "no such restart: NIL, as from CONTINUE")
+  (ok (null (use-placeholder (make-condition 'unsupported-draw-operation)))))
+
+(deftest unsupported-operation-report
+  ;; 0.15.0 (#58): the same text in every run
+  (ok (string= "RECORDING-RENDERER cannot draw operation 1, :SHADOW: no support for :SHADOW"
+               (handler-case (render-draw-list (make-recording-renderer :unsupported '(:shadow))
+                                               (%scene) :window)
+                 (unsupported-draw-operation (c)
+                   (let ((*package* (find-package :keyword)))
+                     (princ-to-string c)))))
+      "the class of the renderer, no address and no package"))
+
 ;;; A renderer written against the public protocol: it cannot draw ovals and
 ;;; says so through RENDER-UNSUPPORTED, with no restart code of its own.
 
@@ -175,3 +199,46 @@
                (handler-bind ((unsupported-draw-operation
                                 (lambda (c) (invoke-restart (find-restart 'skip-operation c)))))
                  (resolve-draw-list r (list (draw-rect 0 0 1 1 *red*) (draw-oval 0 0 1 1 *red*))))))))
+
+;; 0.15.0 (#57): a renderer that draws no text with a "!" in it, which no entry of
+;; RENDERER-UNSUPPORTED-FEATURES can say, and no blurs, which one can.
+(defclass no-shouting-renderer (recording-renderer) ()
+  (:default-initargs :measurer (make-fixed-measurer) :unsupported '(:blur)))
+
+(defmethod renderer-operation-unsupported-feature ((r no-shouting-renderer) operation)
+  (or (call-next-method)
+      (when (and (eq :text (first operation)) (find #\! (second operation))) :shouting)))
+
+(deftest renderer-refuses-by-value
+  (let* ((r (make-instance 'no-shouting-renderer))
+         (style (make-text-style :size 10))
+         (blurred (draw-oval 0 0 8 8 (make-fill-paint *red* :blur 2)))
+         (loud (draw-text "no!" 0 0 style))
+         (calm (draw-text "no" 0 0 style))
+         (scene (list (draw-save) blurred loud calm loud (draw-restore))))
+    (ok (eq :shouting (renderer-operation-unsupported-feature r loud)))
+    (ok (eq :blur (renderer-operation-unsupported-feature r blurred)) "the declared ones still count")
+    (ok (null (renderer-operation-unsupported-feature r calm)))
+    (ok (eq :text (renderer-operation-unsupported-feature
+                   (make-recording-renderer :unsupported '(:text)) loud))
+        "the default: what the renderer declares")
+    (multiple-value-bind (drawn seen) (%render-choosing r scene 'skip-operation)
+      (ok (equal '((1 :blur t t) (2 :shouting t t) (4 :shouting t t)) seen)
+          "one pass, in the order of the list, with the indices of the list as given")
+      (ok (equal (list (draw-save) calm (draw-restore)) drawn)))
+    (multiple-value-bind (drawn seen) (%render-choosing r scene 'use-placeholder)
+      (declare (ignore seen))
+      (ok (equal '(:save :rect :rect :text :rect :restore) (mapcar #'first drawn))))))
+
+(defclass refuses-all-renderer (draw-renderer) ())
+
+(defmethod renderer-operation-unsupported-feature ((r refuses-all-renderer) operation)
+  (first operation))
+
+(deftest renderer-refuses-all
+  (let ((r (make-instance 'refuses-all-renderer))
+        (scene (list (draw-layer 1/2) (draw-rect 0 0 1 1 *red*) (draw-restore))))
+    (ok (equal '((:save) (:restore))
+               (handler-bind ((unsupported-draw-operation #'use-placeholder))
+                 (resolve-draw-list r scene)))
+        "a restore is not asked about, and no refused thing stands in for another")))

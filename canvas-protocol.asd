@@ -1,9 +1,9 @@
 (defsystem "canvas-protocol"
-  :version "0.14.0"
+  :version "0.15.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "html-protocol" "0.1.2")
+  :depends-on ((:version "html-protocol" "0.2.0")
                (:version "css-protocol" "0.1.0")
                (:version "sse-protocol" "0.1.1")
                (:version "encoding-protocol" "0.2.0")
@@ -34,6 +34,10 @@
                              (:static-file "SHA256SUMS")
                              (:static-file "LICENSE.htmx")
                              (:static-file "LICENSE.htmx-ext-sse")
+                             (:static-file "README.md")))
+               ;; 0.15.0: the key chord grammar as rows (#46)
+               (:module "vectors"
+                :components ((:static-file "key-chords.json")
                              (:static-file "README.md")))
                (:module "src"
                 :serial t
@@ -70,9 +74,24 @@
                              (:file "draw-chart"))))
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
+(defsystem "canvas-protocol/engels"
+  :version "0.15.0"
+  :description "The engels stylesheet as the canvas theme :engels"
+  :author "Nikolai Matiushev"
+  :license "MIT"
+  :depends-on ("canvas-protocol" (:version "engels" "0.2.1"))
+  :pathname "src/"
+  :components ((:file "engels")))
+
 (defsystem "canvas-protocol/tests"
-  :depends-on ("canvas-protocol" (:version "rove" "0.15.1")
+  :depends-on ("canvas-protocol" "canvas-protocol/engels"
+               (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2")
+               ;; reads the markup of a SAFE-HTML (#26)
+               (:version "html-backend-plump" "0.2.0")
+               ;; runs canvas-keys.js in Node.js (#46)
+               (:version "process-protocol" "0.18.0")
+               (:version "process-backend-uiop" "0.9.2")
                (:version "crypto-protocol" "0.2.0")
                (:version "crypto-backend-ironclad" "0.2.1"))
   :pathname "tests"
@@ -123,7 +142,12 @@
                (:file "draw-chart-test")
                (:file "draw-review-test")
                ;; 0.13.0 (canvas-protocol#55)
-               (:file "draw-glyph-test"))
+               (:file "draw-glyph-test")
+               ;; 0.15.0
+               (:file "safe-html-test")
+               (:static-file "keys-script.mjs")
+               (:file "key-vectors-test")
+               (:file "engels-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

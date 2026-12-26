@@ -166,7 +166,9 @@ at most 1e12 in magnitude), COLOR a THEME-COLOR; else TYPE-ERROR."
   (:documentation "The CSS text of VALUE, a value of KIND."))
 
 (defmethod %kind-css ((kind (eql :color)) value) (%color-text value))
-(defmethod %kind-css ((kind (eql :length)) value) (%pixel-text value))
+(defmethod %kind-css ((kind (eql :length)) value)
+  ;; with the unit when zero too: calc() takes no bare 0 beside a length
+  (concatenate 'string (%decimal-text value) "px"))
 (defmethod %kind-css ((kind (eql :number)) value) (%decimal-text value))
 (defmethod %kind-css ((kind (eql :weight)) value) (%decimal-text value))
 (defmethod %kind-css ((kind (eql :duration)) value)
