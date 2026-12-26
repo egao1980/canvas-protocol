@@ -15,10 +15,27 @@
   (:documentation "A renderer cannot draw an operation (RENDER-UNSUPPORTED). Restarts:
 SKIP-OPERATION leaves it out, USE-PLACEHOLDER draws the outline of its bounds, or clips to them.")
   (:report (lambda (c s)
-             (format s "~S cannot draw operation ~D, ~S: no support for ~S"
-                     (unsupported-draw-operation-renderer c) (unsupported-draw-operation-index c)
+             ;; the class and not the object: a report is the same in every run
+             (format s "~A cannot draw operation ~D, ~S: no support for ~S"
+                     (symbol-name (class-name (class-of (unsupported-draw-operation-renderer c))))
+                     (unsupported-draw-operation-index c)
                      (first (unsupported-draw-operation-operation c))
                      (unsupported-draw-operation-feature c)))))
+
+(defun %invoke-if-found (name condition)
+  "Invoke the restart NAME that applies to CONDITION; with none, NIL."
+  (let ((restart (find-restart name condition)))
+    (when restart (invoke-restart restart))))
+
+(defun skip-operation (&optional condition)
+  "Invoke the restart SKIP-OPERATION (RENDER-UNSUPPORTED), as CL:CONTINUE does its own: with
+CONDITION, the one that belongs to it; NIL when there is none."
+  (%invoke-if-found 'skip-operation condition))
+
+(defun use-placeholder (&optional condition)
+  "Invoke the restart USE-PLACEHOLDER (RENDER-UNSUPPORTED, and the rendering of a chart), as
+CL:CONTINUE does its own: with CONDITION, the one that belongs to it; NIL when there is none."
+  (%invoke-if-found 'use-placeholder condition))
 
 (defclass draw-renderer () ()
   (:documentation "Base class of what draws a draw list. A subclass has a method on

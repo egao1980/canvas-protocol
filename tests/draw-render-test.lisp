@@ -125,6 +125,30 @@
                        1 5))
         "a text's placeholder is measured by the renderer's measurer")))
 
+(deftest restart-functions
+  ;; 0.15.0 (#58): skip-operation and use-placeholder are functions too, as CONTINUE is
+  (let* ((r (make-recording-renderer :unsupported '(:oval)))
+         (scene (list (draw-oval 0 0 8 8 *red*) (draw-rect 0 0 4 4 *red*))))
+    (flet ((drawn (restart)
+             (handler-bind ((unsupported-draw-operation restart))
+               (render-draw-list r scene :target))))
+      (ok (equal (rest scene) (drawn #'skip-operation)))
+      (ok (equal (%render-choosing r scene 'use-placeholder) (drawn #'use-placeholder)))
+      (ok (equal (rest scene) (drawn (lambda (c) (declare (ignore c)) (skip-operation))))
+          "the condition is optional")))
+  (ok (null (skip-operation)) "no such restart: NIL, as from CONTINUE")
+  (ok (null (use-placeholder (make-condition 'unsupported-draw-operation)))))
+
+(deftest unsupported-operation-report
+  ;; 0.15.0 (#58): the same text in every run
+  (ok (string= "RECORDING-RENDERER cannot draw operation 1, :SHADOW: no support for :SHADOW"
+               (handler-case (render-draw-list (make-recording-renderer :unsupported '(:shadow))
+                                               (%scene) :window)
+                 (unsupported-draw-operation (c)
+                   (let ((*package* (find-package :keyword)))
+                     (princ-to-string c)))))
+      "the class of the renderer, no address and no package"))
+
 ;;; A renderer written against the public protocol: it cannot draw ovals and
 ;;; says so through RENDER-UNSUPPORTED, with no restart code of its own.
 
