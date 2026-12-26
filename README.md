@@ -27,6 +27,7 @@ Live HTML canvases for [cl-stack](https://github.com/egao1980/cl-stack) (H4h). A
 | Theme as data (0.11.0) | `*default-theme*` is the look of `canvas.css` as typed values, for a backend that draws its own widgets. `theme-value` / `theme-css-value` read a token (`:scheme :light` or `:dark`), `component-style` says which tokens a component takes in given states (decided by the Datalog program `theme-style-program`, which `logic-protocol:explain` can explain), `derive-theme` makes a theme of your own, served by binding `*canvas-theme*` to it, `theme-json` / `parse-theme-json` carry one to another process. The token rules of `canvas.css` are `(theme-token-css)`; the look is that of 0.10.0. The 54 tokens: `--bg` `--surface` `--raised` `--hover` `--fg` `--muted` `--line` `--line-strong` `--stripe` `--accent` `--accent-fg` `--accent-soft` `--ok` `--warn` `--error` `--info` `--shade` `--shadow` `--radius` `--radius-s` `--control` `--gap` `--font` `--font-mono` `--text` `--text-s` `--text-xs` `--leading` `--h1` `--h2` `--h3` `--h4` `--weight` `--weight-medium` `--weight-bold` `--tracking` `--tracking-header` `--tracking-caption` `--pad-button` `--pad-field` `--pad-cell` `--pad-card` `--radius-xs` `--radius-l` `--focus-width` `--focus-offset` `--focus-ring` `--disabled-opacity` `--primary-hover` `--transition` `--check` `--badge` `--gap-s` `--gap-l` (#49) |
 | Draw lists (0.12.0) | a picture as plain lists, compared with `equal`, for a backend that draws pixels instead of HTML. `draw-rect` … `draw-shadow` build operations, `make-draw-list` a validated list (`invalid-draw-list` names the operation). A `text-measurer` lays text out (`layout-text`, `text-index-box`, `text-index-at`, `text-word-range`; all indices are Lisp string indices); `make-fixed-measurer` needs no font and is exact. A `draw-renderer` has a method on `render-draw-list`; what it cannot draw signals `unsupported-draw-operation` (restarts `skip-operation`, `use-placeholder`). `run-draw-conformance` judges a renderer's pixels on 41 pictures and `run-measurer-conformance` a measurer. `chart-draw-list` draws a chart; `nice-ticks` `log-ticks` `time-ticks` and `format-tick` … are its ticks and labels. New dependency: `datetime-protocol` (#40) |
 | Text must be glyphs (0.13.0) | the two text cases of `run-draw-conformance` now fail a renderer that draws a box, a frame, a bar, a hatch or the wrong glyphs for its text. They probe where `.` `'` `L` `O O` and `hello` have ink and where they have none, in the boxes of the renderer's own measurer; a failed probe says which part in `:about` (`"L: nothing right of the stem"`). `:save` and `:restore` can no longer be declared unsupported, and `use-placeholder` for a text that the measurer cannot lay out draws nothing instead of signalling again (#55) |
+| Theme facts for every component (0.14.0) | a backend that draws its own widgets takes every colour and measure from `*default-theme*`: 49 components, 324 facts, 104 tokens (see "The facts of a component" below). The 54 tokens and 89 facts of 0.11.0 are unchanged and come first; so is the look of `canvas.css`. The new tokens: `--line-width` `--leading-heading` `--leading-code` `--tab` `--tab-line` `--bar` `--sort-arrow` `--radius-badge` `--header-offset` `--placeholder-opacity` `--arrow` `--arrow-inset` `--arrow-room` `--indent` `--divider` `--icon` `--none` `--gap-xs` `--gap-m` `--gap-card` `--gap-pair` `--gap-tab` `--gap-menu` `--gap-details` `--pad-none` `--pad-page` `--pad-badge` `--pad-code` `--pad-pre` `--pad-pane` `--pad-fieldset` `--pad-legend` `--pad-caption` `--pad-details` `--pad-summary` `--pad-tree-summary` `--pad-tab` `--pad-tabpanel` `--pad-pager` `--pad-menubar` `--pad-menu` `--pad-toolbar` `--pad-tree-item` `--pad-area` `--pad-dialog`; and for shapes a browser draws itself, used by no rule of the sheet, `--radius-check` `--check-dot` `--check-stroke` `--thumb` `--radius-full` (999px: clamp it to half the shorter side) (#52) |
 
 0.2.0 (HX2: issues #6 and #7): the exact rules are in each `src/*.lisp` header, and the Rove suite under `tests/` checks them.
 
@@ -67,6 +68,35 @@ The theme as data (0.11.0):
 (let ((theme (canvas:parse-theme-json (canvas:theme-json canvas:*default-theme*))))
   (canvas:theme-color-hex (canvas:theme-value theme :accent)))    ; => "#3d63dd"
 ```
+
+The facts of a component (0.14.0). `(component-style theme component :variant v :states states)` gives property and token name.
+
+| Components | Variants (besides `:base`) |
+|------------|----------------------------|
+| `:page` `:text` `:heading` `:link` `:code` `:icon` | text `:muted` `:small`; heading `:h1` to `:h4`; code `:block` |
+| `:button` `:toolbar-button` `:menu-item` | button `:primary` |
+| `:field` `:label` `:hint` `:checkbox` `:radio` `:slider` | field `:select` `:multi-line`; label `:check` (the text beside a box); hint `:error`. A switch is a `:checkbox`; a mixed box is a `:selected` one with another mark |
+| `:table` `:table-caption` `:table-header` `:table-row` `:table-cell` `:pager` | cell `:empty` (the text of a table with no rows). A sorted column's header is `:selected` |
+| `:tab-strip` `:tab` `:tab-panel` `:toolbar` `:status` `:menu-bar` `:menu` | |
+| `:card` `:card-header` `:card-footer` `:fieldset` `:legend` `:details` `:summary` `:split` `:pane` `:divider` `:separator` | details and summary `:tree`; divider `:resizable`; separator `:menu` |
+| `:tree` `:tree-item` `:pair-list` `:pair-key` `:badge` `:progress` `:meter` `:figure-caption` | badge `:info` `:ok` `:warn` `:error` |
+| `:dialog` `:alert` | alert `:error` `:warning` |
+
+| Property | Meaning |
+|----------|---------|
+| `:background` `:border` `:text` `:shadow` `:shade` | colours, the shadow, the colour over the page behind a dialog. A component with no fact for one does not draw it; text with no fact for a text property has the page's |
+| `:border-width` | a `:border` is `:line-width` thick unless this says otherwise. It is on all sides, but only below a `:tab-strip`, `:tab`, `:menu-bar`, `:table-header` and `:table-cell`, and one line for a `:separator` and a `:divider` |
+| `:radius` `:height` `:size` `:padding` `:margin` | corner radius; least height, for `:progress`, `:meter` and `:slider` the bar's height; width and height of a box, a range's thumb or an icon (in em); inner space; space above and below |
+| `:gap` `:column-gap` | between children, in rows and columns; `:column-gap` where the columns differ. `:details`: under the content of an open one. `:figure-caption`: above it |
+| `:font` `:font-size` `:weight` `:tracking` `:leading` | text; `:leading` is a factor of the font size |
+| `:accent` `:track` `:thumb` | the filled part, the unfilled part, the thumb of a range |
+| `:mark` `:mark-size` `:mark-width` | the tick or dot of a selected box: colour, a dot's diameter, a tick's line |
+| `:arrow` `:arrow-size` `:arrow-inset` `:arrow-room` | a select's arrow: colour, size of each of its two triangles, distance from the right edge, and the right padding (in place of the one in `:padding`) that keeps text off it. `:arrow-size` of a sorted `:table-header`: the font size of its arrow |
+| `:placeholder` `:placeholder-opacity` `:selection` | the placeholder's colour and opacity; the background of selected text |
+| `:title` `:message` `:message-gap` | a dialog's title and message colour; extra space under the message |
+| `:indent` | one level of a tree |
+| `:outline` `:outline-width` `:outline-offset` `:ring` `:ring-width` | the focus: an outline, or a ring around a field or range |
+| `:opacity` `:brightness` | of the whole component |
 
 Draw lists (0.12.0):
 
