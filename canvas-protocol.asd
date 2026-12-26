@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.12.0"
+  :version "0.13.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -115,12 +115,15 @@
                (:file "draw-list-test")
                (:file "draw-text-test")
                (:file "draw-render-test")
+               (:file "draw-glyphs")
                (:file "draw-oracle")
                (:file "draw-conformance-test")
                (:file "draw-ticks-test")
                (:file "draw-scale-test")
                (:file "draw-chart-test")
-               (:file "draw-review-test"))
+               (:file "draw-review-test")
+               ;; 0.13.0 (canvas-protocol#55)
+               (:file "draw-glyph-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

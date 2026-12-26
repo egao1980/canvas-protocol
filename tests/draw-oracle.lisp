@@ -3,7 +3,8 @@
 ;;; A small reference rasteriser for the conformance cases of 0.12.0. It reads
 ;;; a draw list as the plain data the contract says it is and answers a pixel
 ;;; function. It samples each pixel at its centre and does no antialiasing: the
-;;; cases never probe within 2 pixels of an edge. It blurs rectangles only.
+;;; cases never probe within 2 pixels of an edge. It blurs rectangles only. It
+;;; draws text with the glyphs of draw-glyphs.lisp (canvas-protocol#55).
 ;;; *ORACLE-BUG* switches on one deliberate defect, to prove that the cases and
 ;;; the judge catch it.
 
@@ -363,11 +364,9 @@ or (:path segments rule)."
                    (:text
                     (when (visible)
                       (destructuring-bind (ux uy) (user)
-                        (when (loop for (bx by bw bh) in (gethash op texts)
-                                    thereis (and (<= bx ux) (< ux (+ bx bw))
-                                                 (<= by uy) (< uy (+ by bh))))
-                          (let ((color (getf (fifth op) :color)))
-                            (paint (subseq (rest color) 0 3) (fifth color)))))))
+                        (let ((color (getf (fifth op) :color)))
+                          (paint (subseq (rest color) 0 3)
+                                 (* (fifth color) (funcall (gethash op texts) ux uy)))))))
                    (:image
                     (when (visible)
                       (destructuring-bind (source ix iy iw ih rect) (rest op)
@@ -384,25 +383,19 @@ or (:path segments rule)."
                (incf i)))
     pixel))
 
-(defun %text-ink-boxes (op measurer)
-  "Where the oracle puts ink for a text operation: the box of every cluster that is not
-white space, in the operation's coordinates."
-  (destructuring-bind (string x y style width) (rest op)
-    (let ((layout (layout-text measurer string style width))
-          (boxes '()))
-      (dotimes (i (length string))
-        (unless (member (char string i) '(#\Space #\Newline #\Return #\Tab))
-          (destructuring-bind (bx by bw bh) (text-index-box layout i)
-            (when (plusp bw)
-              (pushnew (list (+ x bx) (+ y by) bw bh) boxes :test #'equal)))))
-      (release-text-layout layout)
-      (cond ((%bug-p :no-text) '())
-            ((%bug-p :text-overflows)
-             (let ((size (getf style :size)))
-               (mapcar (lambda (b) (list (- (first b) (* 2 size)) (second b)
-                                         (+ (third b) (* 4 size)) (fourth b)))
-                       boxes)))
-            (t boxes)))))
+(defun %text-ink (op measurer)
+  "A function of a point in the coordinates of the text operation OP: how much of it is ink."
+  (cond ((%bug-p :no-text) (constantly 0))
+        ((%bug-p :text-overflows)
+         (let ((size (getf (fifth op) :size))
+               (cells (%ink-cells op measurer)))
+           (lambda (x y)
+             (if (loop for (nil left top width height) in cells
+                       thereis (and (<= (- left (* 2 size)) x) (< x (+ left width (* 2 size)))
+                                    (<= top y) (< y (+ top height))))
+                 1
+                 0))))
+        (t (funcall *oracle-text* op measurer))))
 
 (defun oracle-render (draw-list width height &key (measurer (make-fixed-measurer)))
   "-> a function of a pixel's x and y that answers its red, green, blue and alpha, 0-255,
@@ -414,7 +407,7 @@ row 0 the top. The oracle's defect, if any, is the one bound when this is called
         (cache (make-hash-table :test 'equal)))
     (let ((*oracle-bug* bug))
       (dolist (op draw-list)
-        (when (eq (first op) :text) (setf (gethash op texts) (%text-ink-boxes op measurer)))))
+        (when (eq (first op) :text) (setf (gethash op texts) (%text-ink op measurer)))))
     (lambda (x y)
       (values-list
        (or (gethash (cons x y) cache)
