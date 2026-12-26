@@ -33,6 +33,8 @@
 ;;;   :date YYYY-MM-DD, a real Gregorian date -> (y m d);
 ;;;   :choice member of CHOICES (strings or (value . label); compared with
 ;;;   STRING=) -> the value string; detail = the list of values.
+;;;   TEST (0.15.0, #17), for example #'STRING-EQUAL: with no STRING= member,
+;;;   the first choice for which (TEST value choice) holds, as it is listed.
 ;;;   MIN / MAX (numbers) check :integer and :float results -> :min / :max.
 ;;;   Never the Lisp reader. Unknown TYPE -> CANVAS-ERROR (not a coercion error).
 ;;; - Failure: CANVAS-COERCION-ERROR (field value expected detail) signalled
@@ -681,7 +683,7 @@ where HTML has it, else aria-readonly; none on a file input.")
                              (nth (1- m) '(31 28 31 30 31 30 31 31 30 31 30 31)))))
         (list y m d)))))
 
-(defun %coerce-typed (type value trimmed choices)
+(defun %coerce-typed (type value trimmed choices test)
   "-> (values result ok)."
   (ecase type
     (:string (values value t))
@@ -693,7 +695,9 @@ where HTML has it, else aria-readonly; none on a file input.")
            (t (values nil nil))))
     (:date (let ((r (%parse-date-text trimmed))) (values r (and r t))))
     (:choice
-     (let ((v (find trimmed (mapcar #'%option-value choices) :test #'string=)))
+     (let* ((values (mapcar #'%option-value choices))
+            (v (or (find trimmed values :test #'string=)
+                   (find trimmed values :test test))))
        (values v (and v t))))))
 
 ;;; :file coercion
@@ -842,8 +846,8 @@ ENTRIES (see ACCEPT MATCHING above): its effect is :permit when one matches."
                       collect (check item file))
                 (missing)))))))
 
-(defun coerce-param (value type &key (field "value") default required min max choices
-                                     max-size accept multiple)
+(defun coerce-param (value type &key (field "value") default required min max
+                                  choices (test #'string=) max-size accept multiple)
   "Coerce the request string VALUE to TYPE. See the file header."
   (unless (member type +coercion-types+)
     (%canvas-error "unknown coercion type ~S (one of ~S)" type +coercion-types+))
@@ -869,7 +873,7 @@ ENTRIES (see ACCEPT MATCHING above): its effect is :permit when one matches."
     (let ((trimmed (and value (string-trim '(#\Space #\Tab) value))))
       (if (or (null trimmed) (zerop (length trimmed)))
           (if required (fail :required) default)
-          (multiple-value-bind (result ok) (%coerce-typed type value trimmed choices)
+          (multiple-value-bind (result ok) (%coerce-typed type value trimmed choices test)
             (cond ((not ok)
                    (fail type (when (eq type :choice) (mapcar #'%option-value choices))))
                   ((and min (realp result) (< result min)) (fail :min min))
