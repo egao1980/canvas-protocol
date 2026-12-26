@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.15.0"
+  :version "0.16.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -70,11 +70,14 @@
                              (:file "draw-cases")
                              (:file "draw-conformance")
                              (:file "draw-ticks")
-                             (:file "draw-chart"))))
+                             ;; 0.16.0 (#22)
+                             (:file "chart-data")
+                             (:file "draw-chart")
+                             (:file "chart-grid"))))
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
 (defsystem "canvas-protocol/engels"
-  :version "0.15.0"
+  :version "0.16.0"
   :description "The engels stylesheet as the canvas theme :engels"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -146,7 +149,9 @@
                (:file "safe-html-test")
                (:static-file "keys-script.mjs")
                (:file "key-vectors-test")
-               (:file "engels-test"))
+               (:file "engels-test")
+               ;; 0.16.0
+               (:file "chart-kinds-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

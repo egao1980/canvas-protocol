@@ -298,6 +298,20 @@
    ;; ... charts and ticks
    #:chart-draw-list
    #:chart-draw-parts
+   ;; 0.16.0 (#22)
+   #:chart-color-axis
+   #:*chart-sequential-palette*
+   #:chart-categories
+   #:chart-stacks
+   #:box-summary
+   #:chart-color-scale
+   #:chart-grid
+   #:make-chart-grid
+   #:chart-grid-p
+   #:chart-grid-charts
+   #:chart-grid-columns
+   #:chart-grid-title
+   #:chart-grid-draw-list
    #:nice-ticks
    #:log-ticks
    #:time-ticks
