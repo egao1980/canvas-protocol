@@ -273,6 +273,7 @@
    #:render-draw-list
    #:renderer-measurer
    #:renderer-unsupported-features
+   #:renderer-operation-unsupported-feature
    #:resolve-draw-list
    #:render-unsupported
    #:unsupported-draw-operation
