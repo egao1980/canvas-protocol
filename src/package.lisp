@@ -325,6 +325,8 @@
    #:key-sequence-p
    #:key-sequence-string
    #:key-event-chord
-   #:key-chord-vectors-pathname))
+   #:key-chord-vectors-pathname
+   #:input-secret-p
+   #:input-autocomplete))
 
 (in-package #:canvas-protocol)

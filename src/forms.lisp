@@ -158,6 +158,16 @@
 ;;;   MESSAGE alone. FIELD follows the NAME rule, MESSAGE is a string, else
 ;;;   CANVAS-ERROR. Every ERROR takes it.
 
+;;; ---- 0.17.0 (#71): the password field ----
+;;;
+;;; (text-input name :secret t) -> <input type="password" name [placeholder]
+;;; autocomplete="current-password" ...>. :AUTOCOMPLETE is :current-password,
+;;; :new-password or :one-time-code. The value is never rendered, and the
+;;; constructor does not keep it. HTML has no password form of a textarea:
+;;; (textarea ... :secret t) is a CANVAS-ERROR.
+;;; ATTRS with :type on a control that writes its own type is a CANVAS-ERROR:
+;;; the attribute would be there twice, and a browser keeps the first.
+
 (defclass input-component (component)
   ((name :initarg :name :reader input-name)
    (label :initarg :label :initform nil :reader input-label)
@@ -169,12 +179,24 @@
    (description :initarg :description :initform nil :reader input-description)))
 
 (defclass text-input (input-component)
-  ((placeholder :initarg :placeholder :initform nil :reader input-placeholder)))
+  ((placeholder :initarg :placeholder :initform nil :reader input-placeholder)
+   ;; 0.17.0: the password field
+   (secret :initarg :secret :initform nil :reader input-secret-p)
+   (autocomplete :initarg :autocomplete :initform nil :reader %input-autocomplete
+                 :documentation "What was asked for; INPUT-AUTOCOMPLETE adds the default.")))
 
-(defun text-input (name &key label value placeholder required read-only description error id attrs)
-  (%make 'text-input :name name :label label :value value :placeholder placeholder
+(defun text-input (name &key label value placeholder required read-only description error id attrs
+                          secret autocomplete)
+  (%make 'text-input :name name :label label :value (and (not secret) value)
+                     :placeholder placeholder
                      :required required :read-only read-only :description description
-                     :error error :id id :attrs attrs))
+                     :error error :id id :attrs attrs
+                     :secret secret :autocomplete autocomplete))
+
+(defun input-autocomplete (input)
+  "The autocomplete keyword a secret TEXT-INPUT is drawn with; NIL for a plain one."
+  (and (input-secret-p input)
+       (or (%input-autocomplete input) :current-password)))
 
 (defclass number-input (input-component)
   ((min :initarg :min :initform nil :reader input-min)
@@ -215,7 +237,11 @@
   ((rows :initarg :rows :initform nil :reader input-rows)
    (placeholder :initarg :placeholder :initform nil :reader input-placeholder)))
 
-(defun textarea (name &key label value rows placeholder required read-only description error id attrs)
+(defun textarea (name &key label value rows placeholder required read-only description error id attrs
+                        secret)
+  (when secret
+    (%canvas-error "a textarea cannot hide its text, HTML has no password form of it: use (text-input ~S :secret t)"
+                   name))
   (%make 'textarea :name name :label label :value value :rows rows :placeholder placeholder
                    :required required :read-only read-only :description description
                    :error error :id id :attrs attrs))
@@ -328,6 +354,42 @@
 
 (defun %option-value (option) (if (consp option) (car option) option))
 (defun %option-label (option) (if (consp option) (cdr option) option))
+
+(defun %attrs-write-p (c name)
+  "C's caller attributes write the attribute NAME, a string."
+  (let ((attrs (component-attrs c)))
+    (and (%plist-p attrs)
+         (loop for (key value) on attrs by #'cddr
+                 thereis (and value (symbolp key) (string-equal key name))))))
+
+(defun %refuse-type (c)
+  "CANVAS-ERROR when C's caller attributes have a :type: C writes its own."
+  (when (%attrs-write-p c "type")
+    (%canvas-error "~(~A~) writes its own type attribute, so :attrs cannot have :type. A password field is (text-input name :secret t)"
+                   (type-of c))))
+
+(defmethod validate-component :before ((c text-input))
+  ;; before the check of ATTRS, whose report shows a bad value
+  (let ((asked (%input-autocomplete c))
+        (known '(:current-password :new-password :one-time-code)))
+    (cond ((input-secret-p c)
+           (unless (or (null asked) (member asked known))
+             (%canvas-error "text-input :autocomplete must be one of ~{~S~^, ~}: ~S" known asked))
+           (when (%attrs-write-p c "value")
+             (%canvas-error "a secret text-input never renders a value: leave :value out of :attrs"))
+           (when (%attrs-write-p c "autocomplete")
+             (%canvas-error "a secret text-input writes its own autocomplete: use the option :autocomplete, one of ~{~S~^, ~}"
+                            known)))
+          (asked
+           (%canvas-error "text-input :autocomplete is for a password field, with :secret t; for another one use :attrs '(:autocomplete ...)")))))
+
+(defmethod validate-component :before ((c input-component))
+  ;; a radio-group's attrs go on its fieldset; the other three have no type
+  (unless (typep c '(or select-input listbox textarea radio-group))
+    (%refuse-type c)))
+
+(defmethod validate-component :before ((c submit-button))
+  (%refuse-type c))
 
 (defmethod validate-component ((c input-component))
   (%check-field-name (input-name c))
@@ -489,8 +551,13 @@ where HTML has it, else aria-readonly; none on a file input.")
       (el :label nil (input-label c) control (%field-trailer c))))
 
 (defmethod render ((c text-input))
-  (%labelled c (el :input (%control-attrs c "text" :value (input-value c)
-                                          :placeholder (input-placeholder c)))))
+  (let ((secret (input-secret-p c))
+        (autocomplete (input-autocomplete c)))
+    (%labelled c (el :input (%control-attrs c (if secret "password" "text")
+                                            :value (and (not secret) (input-value c))
+                                            :placeholder (input-placeholder c)
+                                            :autocomplete (and autocomplete
+                                                               (string-downcase autocomplete)))))))
 
 (defmethod render ((c number-input))
   (%labelled c (el :input (%control-attrs c "number" :value (%number-attr (input-value c))
