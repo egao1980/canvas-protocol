@@ -113,7 +113,7 @@
                                     (rgb-p (getf probe :background))
                                     (member (getf probe :expect) '(:some :none)))))))
                    (getf c :probes))
-            (getf c :name))))))
+            (string (getf c :name)))))))
 
 (deftest draw-conformance-cases-take-a-measurer-and-an-image
   ;; the text cases are measured by the backend's own measurer
@@ -343,7 +343,7 @@
                                                                  (funcall pixels (+ x dx)
                                                                           (+ y dy)))))))))))
                  (getf c :probes))
-          (getf c :name)))))
+          (string (getf c :name))))))
 
 (deftest-parametrize draw-conformance-catches
     ((bug cases)

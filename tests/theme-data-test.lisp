@@ -394,7 +394,7 @@ the comment before the chart rules."
         (let ((tree (style :details :variant :tree)))
           (dolist (property '(:border-width :radius :padding :gap))
             (let ((value (theme-value th (getf tree property))))
-              (ok (if (listp value) (every #'zerop value) (zerop value)) property))))
+              (ok (if (listp value) (every #'zerop value) (zerop value)) (string property)))))
         (ok (eq :weight (getf (style :summary :variant :tree) :weight))))
       (testing "a pressed toolbar button keeps the colour of the pointer over it"
         (ok (eq :hover (getf (style :toolbar-button :states '(:hover :pressed)) :background)))
@@ -407,10 +407,10 @@ the comment before the chart rules."
       (testing "every component that takes the focus shows it, and not while disabled"
         (dolist (component '(:button :field :checkbox :radio :slider :table-header :table-row :tab
                              :tree-item :toolbar-button :menu-item :link :summary))
-          (ok (not (equal (style component) (style component :states '(:focused)))) component)
+          (ok (not (equal (style component) (style component :states '(:focused)))) (string component))
           (ok (equal (style component :states '(:disabled))
                      (style component :states '(:focused :disabled)))
-              component))))))
+              (string component)))))))
 
 (deftest theme-style-program-is-datalog
   ;; The rules are a logic-protocol program a caller can query, extend and explain.
