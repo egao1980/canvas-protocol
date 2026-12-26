@@ -305,6 +305,12 @@
    #:format-tick
    #:format-log-tick
    #:format-time-tick
-   #:format-time))
+   #:format-time
+   #:resolve-key-chord
+   #:key-sequence
+   #:key-sequence-p
+   #:key-sequence-string
+   #:key-event-chord
+   #:key-chord-vectors-pathname))
 
 (in-package #:canvas-protocol)

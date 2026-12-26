@@ -35,6 +35,10 @@
                              (:static-file "LICENSE.htmx")
                              (:static-file "LICENSE.htmx-ext-sse")
                              (:static-file "README.md")))
+               ;; 0.15.0: the key chord grammar as rows (#46)
+               (:module "vectors"
+                :components ((:static-file "key-chords.json")
+                             (:static-file "README.md")))
                (:module "src"
                 :serial t
                 :components ((:file "package")
@@ -75,6 +79,9 @@
                (:version "rove-fixtures" "0.1.2")
                ;; reads the markup of a SAFE-HTML (#26)
                (:version "html-backend-plump" "0.2.0")
+               ;; runs canvas-keys.js in Node.js (#46)
+               (:version "process-protocol" "0.18.0")
+               (:version "process-backend-uiop" "0.9.2")
                (:version "crypto-protocol" "0.2.0")
                (:version "crypto-backend-ironclad" "0.2.1"))
   :pathname "tests"
@@ -127,7 +134,9 @@
                ;; 0.13.0 (canvas-protocol#55)
                (:file "draw-glyph-test")
                ;; 0.15.0
-               (:file "safe-html-test"))
+               (:file "safe-html-test")
+               (:static-file "keys-script.mjs")
+               (:file "key-vectors-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

@@ -18,6 +18,9 @@
  * src/htmx.lisp folds the same way). Shift is left out when KEY is a single
  * character other than a letter or a space, because that character already
  * says it ("?", "!", "Plus").
+ * An attribute may also say Mod+KEY: Mod is Meta (Command) on an Apple
+ * platform and Ctrl elsewhere, decided here, where the platform is known. The
+ * request then carries the chord as the attribute has it ("Mod+s").
  * Modifier keys alone, dead keys, IME composition and events another handler
  * has already cancelled produce nothing.
  *
@@ -59,6 +62,23 @@
       (e.metaKey ? "Meta+" : "") + k;
   }
 
+  // userAgentData.platform is "macOS", navigator.platform "MacIntel" or "iPhone".
+  var APPLE = /^(mac|iphone|ipad|ipod)/i.test(
+    (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "");
+
+  // The chord to compare a key press with: Mod replaced (RESOLVE-KEY-CHORD).
+  function resolve(c) {
+    if (c.indexOf("Mod+") !== 0) {
+      return c;
+    }
+    var words = c.split("+");
+    words[0] = APPLE ? "Meta" : "Ctrl";
+    var key = words.pop();
+    return ["Ctrl", "Alt", "Shift", "Meta"].filter(function (m) {
+      return words.indexOf(m) >= 0;
+    }).concat(key).join("+");
+  }
+
   function formField(el) {
     if (!el || el.nodeType !== 1) {
       return false;
@@ -68,18 +88,19 @@
       el.isContentEditable === true;
   }
 
+  // The chord of EL's attribute that the pressed chord C is, or null.
   function bound(el, c) {
     var value = el.getAttribute("data-canvas-keys");
     if (value === null) {
-      return false;
+      return null;
     }
     var keys = value.split(/\s+/);
     for (var i = 0; i < keys.length; i++) {
-      if (keys[i] === c) {
-        return true;
+      if (resolve(keys[i]) === c) {
+        return keys[i];
       }
     }
-    return false;
+    return null;
   }
 
   document.addEventListener("keydown", function (e) {
@@ -95,10 +116,11 @@
       Array.prototype.slice.call(document.querySelectorAll("[data-canvas-keys]"));
     var matched = false;
     for (var i = 0; i < candidates.length; i++) {
-      if (bound(candidates[i], c)) {
+      var declared = bound(candidates[i], c);
+      if (declared !== null) {
         matched = true;
         candidates[i].dispatchEvent(
-          new CustomEvent("canvas:key", { bubbles: false, detail: { key: c } }));
+          new CustomEvent("canvas:key", { bubbles: false, detail: { key: declared } }));
       }
     }
     if (matched) {
