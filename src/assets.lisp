@@ -13,7 +13,7 @@
 ;;;   the SHA-256 of the bytes served (0.11.0).
 ;;; An unknown name -> CANVAS-ASSET-NOT-FOUND (restart USE-VALUE: octets/value to return).
 ;;; THEME-STYLESHEET theme -> octets; method (eql :placeholder) = assets/canvas.css;
-;;;   an unknown theme -> CANVAS-ERROR. H4h-0b adds (eql :engels) and makes it the default.
+;;;   an unknown theme -> CANVAS-ERROR. (eql :engels): canvas-protocol/engels (0.15.0).
 ;;; CANVAS-STYLESHEET -> (THEME-STYLESHEET *CANVAS-THEME*) decoded as UTF-8.
 ;;; 0.2.0 (HX2) adds "canvas-keys.js" (first-party, MIT): the keyboard
 ;;; bindings behind HX-GET / HX-POST :keys, loaded by (PAGE body :keys t).

@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.14.0"
+  :version "0.15.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -74,8 +74,18 @@
                              (:file "draw-chart"))))
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
+(defsystem "canvas-protocol/engels"
+  :version "0.15.0"
+  :description "The engels stylesheet as the canvas theme :engels"
+  :author "Nikolai Matiushev"
+  :license "MIT"
+  :depends-on ("canvas-protocol" (:version "engels" "0.2.1"))
+  :pathname "src/"
+  :components ((:file "engels")))
+
 (defsystem "canvas-protocol/tests"
-  :depends-on ("canvas-protocol" (:version "rove" "0.15.1")
+  :depends-on ("canvas-protocol" "canvas-protocol/engels"
+               (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2")
                ;; reads the markup of a SAFE-HTML (#26)
                (:version "html-backend-plump" "0.2.0")
@@ -136,7 +146,8 @@
                ;; 0.15.0
                (:file "safe-html-test")
                (:static-file "keys-script.mjs")
-               (:file "key-vectors-test"))
+               (:file "key-vectors-test")
+               (:file "engels-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
