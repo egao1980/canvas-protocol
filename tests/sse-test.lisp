@@ -21,6 +21,16 @@
     (ok (signals (sse-close bad) 'canvas-error))
     (ok (signals (fragment-event bad "x") 'canvas-error))))
 
+(deftest sse-swap-on-several-events
+  ;; 0.15.0 (#38): htmx's comma list
+  (ok (equal '(:sse-swap "commit,focus") (sse-swap '("commit" "focus"))))
+  (ok (equal '(:sse-swap "commit") (sse-swap '("commit"))))
+  (ok (equal '(:sse-swap "b,a" :hx-target "#x" :hx-swap "beforeend")
+             (sse-swap '("b" "a" "b") :target "#x" :swap :before-end))
+      "a repeated name is dropped: htmx would swap twice")
+  (dolist (bad '(() ("a" "b,c") ("a" "") ("a" :b) ("a" . "b") "a,b" "a b"))
+    (ok (signals (sse-swap bad) 'canvas-error) (format nil "~S" bad))))
+
 (deftest fragment-event-block
   (let ((e (with-fake () (fragment-event "tick" (el :p nil "<1>") :id "7"))))
     (ok (stack-sse:sse-event-p e))

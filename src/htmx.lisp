@@ -103,7 +103,8 @@
 ;;;
 ;;; SSE: event names (and FRAGMENT-EVENT ids) match [A-Za-z0-9_.:-]+, else CANVAS-ERROR.
 ;;; (sse-connect link) -> (:hx-ext "sse" :sse-connect url), NIL when the URL is NIL.
-;;; (sse-swap event &key target swap) -> (:sse-swap event [:hx-target t] [:hx-swap s]).
+;;; (sse-swap event &key target swap) -> (:sse-swap event [:hx-target t] [:hx-swap s]);
+;;; EVENT may be a list of names (0.15.0, #38): joined with ",", duplicates dropped.
 ;;; (sse-close event) -> (:sse-close event).
 ;;; (fragment-event event tree &key id) -> stack-sse:sse-event, :event EVENT,
 ;;; :data (TO-HTML TREE), :id ID.
@@ -442,8 +443,17 @@ first space-separated token."
     (when url
       (list :hx-ext "sse" :sse-connect url))))
 
+(defun %event-names (names)
+  "NAMES, a list of event names, as the comma list of htmx's SSE extension."
+  (unless (and names (%proper-list-p names))
+    (%canvas-error "not an event name or a list of them: ~S" names))
+  ;; a name given twice would swap twice
+  (format nil "~{~A~^,~}"
+          (remove-duplicates (mapcar #'%event-name names) :test #'string= :from-end t)))
+
 (defun sse-swap (event &key target swap)
-  (append (list :sse-swap (%event-name event))
+  "Attribute plist to swap in the data of EVENT, an event name or a list of them."
+  (append (list :sse-swap (if (listp event) (%event-names event) (%event-name event)))
           (when target (list :hx-target (%string-option :target target)))
           (when swap (list :hx-swap (hx-swap-value swap)))))
 
