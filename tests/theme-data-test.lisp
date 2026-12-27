@@ -257,7 +257,25 @@ figure[data-chart] svg { max-width: 100%; height: auto; }"
      . "/* The text of a chart scales with it: below the least width the figure scrolls. */
 figure[data-chart] { margin: 0; overflow-x: auto; }
 figure[data-chart] svg { max-width: 100%; min-width: 320px; height: auto; }
-figure[data-chart-width=\"wide\"] svg { min-width: 480px; }")))
+figure[data-chart-width=\"wide\"] svg { min-width: 480px; }")
+    ("figure[data-chart-width=\"wide\"] svg { min-width: 480px; }"
+     . "figure[data-chart-width=\"wide\"] svg { min-width: 480px; }
+/* A grid with charts has as many columns as fit at their least width (in a card with its padding), at most those asked for. */
+@media (min-width: 40rem) {
+  [data-layout=\"grid\"]:has(figure[data-chart]) { --chart-columns: 2; --chart-least: 320px; --chart-room: 0px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--chart-least) + var(--chart-room), 100% / (var(--chart-columns) + 1) + 1px)), 1fr)); }
+  [data-columns=\"1\"]:has(figure[data-chart]) { --chart-columns: 1; }
+  [data-columns=\"3\"]:has(figure[data-chart]) { --chart-columns: 3; }
+  [data-columns=\"4\"]:has(figure[data-chart]) { --chart-columns: 4; }
+  [data-columns=\"5\"]:has(figure[data-chart]) { --chart-columns: 5; }
+  [data-columns=\"6\"]:has(figure[data-chart]) { --chart-columns: 6; }
+  [data-layout=\"grid\"]:has(figure[data-chart-width=\"wide\"]) { --chart-least: 480px; }
+  [data-layout=\"grid\"]:has(article figure[data-chart]) { --chart-room: 30px; }
+}
+@media print {
+  figure[data-chart] svg { min-width: 0; }
+  [data-layout=\"grid\"]:has(figure[data-chart]) { --chart-least: 0px; }
+}")))
 
 (defun %look-of-0.10.0 ()
   "The hand-written rules of 0.10.0 with *LOOK-CHANGES* made."
