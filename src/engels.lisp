@@ -11,9 +11,11 @@
 
 (defun %engels-sheet ()
   (stack-encoding:encode
-   (format nil "~A~%~A~%~A"
+   (format nil "~A~%~A~%~A~%~A"
            (engels:css :minify t)
            "body:not(:has(>main)){margin:0 auto;max-width:768px;padding:16px;box-sizing:border-box}"
+           ;; as canvas.css: a chart scrolls in its figure before its text gets too small (#74)
+           "figure[data-chart]{overflow-x:auto}figure[data-chart] svg{min-width:320px}figure[data-chart-width=\"wide\"] svg{min-width:480px}"
            (chart-css))
    :encoding :utf-8))
 

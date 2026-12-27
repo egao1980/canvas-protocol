@@ -83,10 +83,26 @@ lightness rises all the way, so it reads without colour vision.")
 (defmethod render-chart ((backend null) chart &key)
   (error 'chart-backend-missing :chart chart))
 
+;;; A chart's text is as large as the picture's scale allows, and only the chart knows its own
+;;; width: the mark lets a sheet give a wide one a larger least width (#74).
+(defparameter *wide-chart-width* 480
+  "A chart wider than this has data-chart-width=\"wide\" on its figure.")
+
+(defun %mark-wide-chart (chart node)
+  "NODE, its data-chart-width attribute set when it is the figure of a wide CHART."
+  (when (and (> (chart-width chart) *wide-chart-width*)
+             (stack-html:html-element-p node)
+             (stack-html:element-attr node "data-chart")
+             (not (stack-html:element-attr node "data-chart-width")))
+    (setf (stack-html:html-element-attributes node)
+          (append (stack-html:html-element-attributes node)
+                  (list (cons "data-chart-width" "wide")))))
+  node)
+
 (defun chart-node (chart &key (backend *chart-backend*))
   (unless (chart-p chart)
     (%canvas-error "chart-node needs a chart: ~S" chart))
-  (restart-case (render-chart backend chart)
+  (restart-case (%mark-wide-chart chart (render-chart backend chart))
     (use-value (other-backend)
       :report "Render the chart with another backend."
       (chart-node chart :backend other-backend))))

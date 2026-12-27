@@ -48,6 +48,13 @@
         "assets/canvas.css ends with (chart-css): regenerate it when the palettes change")
     (ok (contains "[data-series=\"8\"]" css))))
 
+(deftest chart-least-width-rules
+  ;; #74: in a narrow column a chart scrolls in its figure instead of shrinking its text
+  (let ((css (canvas-stylesheet)))
+    (ok (contains "figure[data-chart] { margin: 0; overflow-x: auto; }" css))
+    (ok (contains "figure[data-chart] svg { max-width: 100%; min-width: 320px; height: auto; }" css))
+    (ok (contains "figure[data-chart-width=\"wide\"] svg { min-width: 480px; }" css))))
+
 ;;; SVG camelCase names survive EL, RENDER, TO-HTML and FREEZE.
 
 (defun svg-canvas ()

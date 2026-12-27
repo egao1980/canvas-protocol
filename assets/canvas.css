@@ -177,8 +177,10 @@ dialog:not([open]) { display: none; }
 [role="alertdialog"] > button:first-of-type { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 [role="alertdialog"][data-alert="error"] > h2 { color: var(--error); }
 [role="alertdialog"][data-alert="warning"] > h2 { color: var(--warn); }
-figure[data-chart] { margin: 0; }
-figure[data-chart] svg { max-width: 100%; height: auto; }
+/* The text of a chart scales with it: below the least width the figure scrolls. */
+figure[data-chart] { margin: 0; overflow-x: auto; }
+figure[data-chart] svg { max-width: 100%; min-width: 320px; height: auto; }
+figure[data-chart-width="wide"] svg { min-width: 480px; }
 @media (max-width: 40rem) {
   body { padding: 12px; }
   [data-layout="grid"] { grid-template-columns: minmax(0, 1fr); }
