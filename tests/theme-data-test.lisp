@@ -251,7 +251,13 @@ button[disabled]:hover { background: var(--raised); }" . "")
 [role=\"tab\"]:hover:where(:enabled) {")
     ("
 [role=\"toolbar\"] button:hover {" . "
-[role=\"toolbar\"] button:hover:where(:enabled) {")))
+[role=\"toolbar\"] button:hover:where(:enabled) {")
+    ("figure[data-chart] { margin: 0; }
+figure[data-chart] svg { max-width: 100%; height: auto; }"
+     . "/* The text of a chart scales with it: below the least width the figure scrolls. */
+figure[data-chart] { margin: 0; overflow-x: auto; }
+figure[data-chart] svg { max-width: 100%; min-width: 320px; height: auto; }
+figure[data-chart-width=\"wide\"] svg { min-width: 480px; }")))
 
 (defun %look-of-0.10.0 ()
   "The hand-written rules of 0.10.0 with *LOOK-CHANGES* made."
