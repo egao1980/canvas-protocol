@@ -8,6 +8,9 @@
 
 ;;; What the parts share: the measurer and the theme
 
+;;; 0.19.0: no label of a tick is outside the picture; horizontal bars, values at the ends of
+;;; bars and lines at the values (CHART-DRAW-PARTS).
+
 (defstruct (%chart-look (:constructor %make-chart-look (measurer theme scheme)))
   measurer theme scheme)
 
@@ -28,6 +31,23 @@
   "The text with the point (X, Y) at the fraction ACROSS of its width and DOWN of its height."
   (multiple-value-bind (width height) (%look-extent look string style)
     (draw-text string (- x (* across width)) (- y (* down height)) style)))
+
+(defun %text-between (look string style x across y down low high)
+  "As %TEXT-PLACED, but moved so that the text is between LOW and HIGH when it is not."
+  (multiple-value-bind (width height) (%look-extent look string style)
+    (draw-text string
+               (max low (min (- x (* across width)) (- high width)))
+               (- y (* down height))
+               style)))
+
+(defun %text-cut (look string style room)
+  "STRING, or as much of it as fits in ROOM with an ellipsis after it."
+  (if (<= (%look-extent look string style) room)
+      string
+      (loop for end from (max 0 (1- (length string))) downto 0
+            for cut = (concatenate 'string (subseq string 0 end) "…")
+            when (or (zerop end) (<= (%look-extent look cut style) room))
+              return cut)))
 
 (defun %rule-line (look x0 y0 x1 y1)
   (draw-line x0 y0 x1 y1 (ensure-draw-color (%look-value look :line))))
@@ -92,28 +112,30 @@
       (%chart-axis-d0 axis)
       (max (%chart-axis-d0 axis) (min (%chart-axis-d1 axis) 0))))
 
-(defun %x-axis-operations (look axis label bottom height)
-  "The x axis along BOTTOM of the plot, in a chart HEIGHT high."
-  (let ((p0 (%chart-axis-p0 axis)) (p1 (%chart-axis-p1 axis))
-        (style (%look-style look :text-s :muted)))
-    (append (list (%rule-line look p0 bottom p1 bottom))
+(defun %x-axis-operations (look axis label left right bottom width height)
+  "The x axis along BOTTOM of the plot from LEFT to RIGHT, in a chart of WIDTH by HEIGHT."
+  (let ((style (%look-style look :text-s :muted)))
+    (append (list (%rule-line look left bottom right bottom))
             (loop for (nil text position) in (%chart-axis-ticks axis)
                   collect (%rule-line look position bottom position (+ bottom 6))
-                  collect (%text-placed look text style position 1/2 (+ bottom 8) 0))
+                  collect (%text-between look text style position 1/2 (+ bottom 8) 0 0 width))
             (when label
               (list (%text-placed look label (%look-style look :text-s :fg)
-                                  (/ (+ p0 p1) 2) 1/2 (- height 4) 1))))))
+                                  (/ (+ left right) 2) 1/2 (- height 4) 1))))))
 
-(defun %y-axis-operations (look axis label left)
-  "The y axis at LEFT of the plot."
-  (let ((p0 (%chart-axis-p0 axis)) (p1 (%chart-axis-p1 axis))
-        (style (%look-style look :text-s :muted)))
-    (append (list (%rule-line look left p0 left p1))
+(defun %y-axis-operations (look axis label left bottom top)
+  "The y axis at LEFT of the plot from BOTTOM to TOP. A name longer than the room is cut; its
+tick has all of it."
+  (let* ((style (%look-style look :text-s :muted))
+         (band (eq :band (%chart-axis-scale axis)))
+         (room (- left 9 (if label 24 0))))
+    (append (list (%rule-line look left bottom left top))
             (loop for (nil text position) in (%chart-axis-ticks axis)
                   collect (%rule-line look (- left 6) position left position)
-                  collect (%text-placed look text style (- left 9) 1 position 1/2))
+                  collect (%text-placed look (if band (%text-cut look text style room) text)
+                                        style (- left 9) 1 position 1/2))
             (when label
-              (list (draw-save) (draw-translate 16 (/ (+ p0 p1) 2)) (draw-rotate -90)
+              (list (draw-save) (draw-translate 16 (/ (+ bottom top) 2)) (draw-rotate -90)
                     (%text-placed look label (%look-style look :text-s :fg) 0 1/2 0 1/2)
                     (draw-restore))))))
 
@@ -235,12 +257,30 @@ band, and the function from a category to where its band starts."
             band
             (lambda (category) (gethash category starts)))))
 
+(defun %bar-along (chart start size value axis color &optional (base (%axis-base axis)))
+  "The bar of a category of CHART from START, SIZE thick, from BASE to VALUE on the value AXIS."
+  (if (%horizontal-p chart)
+      (let* ((value (%rat value))
+             (left (%axis-position axis (min value base))))
+        (draw-rect left start (- (%axis-position axis (max value base)) left) size color))
+      (%bar start (+ start size) value axis color base)))
+
+(defun %bar-axes (chart values left right bottom top)
+  "-> (values x-axis y-axis value-axis band start) of the bars CHART for VALUES."
+  (let* ((horizontal (%horizontal-p chart))
+         (axis (chart-value-axis chart))
+         (value-axis (%chart-axis axis (axis-scale axis) (%y-values axis values)
+                                  (if horizontal left bottom) (if horizontal right top))))
+    (multiple-value-bind (x-categories y-categories) (chart-categories chart)
+      (multiple-value-bind (band-axis band start)
+          (if horizontal (%band-axis y-categories top bottom) (%band-axis x-categories left right))
+        (values (if horizontal value-axis band-axis) (if horizontal band-axis value-axis)
+                value-axis band start)))))
+
 (defmethod %chart-plot ((kind (eql :bar)) chart colors left right bottom top)
-  (let* ((all-series (chart-series chart))
-         (y (chart-y-axis chart))
-         (y-axis (%chart-axis y (axis-scale y)
-                              (%y-values y (%axis-values kind all-series :y)) bottom top)))
-    (multiple-value-bind (x-axis band start) (%band-axis (chart-categories chart) left right)
+  (let ((all-series (chart-series chart)))
+    (multiple-value-bind (x-axis y-axis value-axis band start)
+        (%bar-axes chart (%axis-values kind all-series :y) left right bottom top)
       ;; the bars of a category share the inner four fifths of its band
       (let ((share (/ (* 4/5 band) (length all-series))))
         (values x-axis y-axis
@@ -248,21 +288,20 @@ band, and the function from a category to where its band starts."
                       for color in colors
                       for inset from (/ band 10) by share
                       collect (loop for (category . value) in (%series-items series)
-                                    for x = (+ (funcall start category) inset)
-                                    collect (%bar x (+ x share) value y-axis color))))))))
+                                    collect (%bar-along chart (+ (funcall start category) inset) share
+                                                        value value-axis color))))))))
 
 (defmethod %chart-plot ((kind (eql :stacked-bar)) chart colors left right bottom top)
-  (let* ((stacks (chart-stacks chart))
-         (y-axis (%chart-axis (chart-y-axis chart) :linear
-                              (cons 0 (loop for stack in stacks append (mapcar #'third stack)))
-                              bottom top)))
-    (multiple-value-bind (x-axis band start) (%band-axis (chart-categories chart) left right)
+  (let ((stacks (chart-stacks chart)))
+    (multiple-value-bind (x-axis y-axis value-axis band start)
+        (%bar-axes chart (loop for stack in stacks append (mapcar #'third stack))
+                   left right bottom top)
       (values x-axis y-axis
               (loop for stack in stacks
                     for color in colors
                     collect (loop for (category from to) in stack
-                                  for x = (+ (funcall start category) (/ band 10))
-                                  collect (%bar x (+ x (* 4/5 band)) to y-axis color from)))))))
+                                  collect (%bar-along chart (+ (funcall start category) (/ band 10))
+                                                      (* 4/5 band) to value-axis color from)))))))
 
 (defun %box-operations (summary x width y-axis color)
   "The box of SUMMARY (BOX-SUMMARY) from X, WIDTH wide: whiskers with caps, box, median, outliers."
@@ -397,24 +436,99 @@ band, and the function from a category to where its band starts."
                 (progn (incf x 6) (list (label (funcall text high)))))))))
 
 (defun %category-room (look chart)
-  "How much a heat map's y categories need at the left; 0 for another kind."
-  (if (eq :heatmap (chart-kind chart))
+  "How much the y categories of CHART need at the left: those of a heat map all of it, those of
+horizontal bars two fifths of the width at most. 0 for a chart without."
+  (let ((categories (when (or (%horizontal-p chart) (eq :heatmap (chart-kind chart)))
+                      (nth-value 1 (chart-categories chart)))))
+    (if categories
+        (let* ((style (%look-style look :text-s :muted))
+               (most (loop for category in categories
+                           maximize (values (%look-extent look category style)))))
+          (+ (if (%horizontal-p chart) (min most (* 2/5 (chart-width chart))) most)
+             (if (axis-label (chart-y-axis chart)) 33 17)))
+        0)))
+
+(defun %tick-room (look chart y-axis)
+  "How much the values at the ticks of Y-AXIS need at the left of CHART, half the width at most."
+  (if (or (eq :band (%chart-axis-scale y-axis)) (null (%chart-axis-ticks y-axis)))
+      0
       (let ((style (%look-style look :text-s :muted)))
-        (+ 17 (if (axis-label (chart-y-axis chart)) 16 0)
-           (loop for category in (nth-value 1 (chart-categories chart))
-                 for width = (%look-extent look category style)
-                 for most = width then (max most width)
-                 finally (return (or most 0)))))
-      0))
+        (min (floor (chart-width chart) 2)
+             (+ 9 (if (axis-label (chart-y-axis chart)) 25 0)
+                (loop for (nil text) in (%chart-axis-ticks y-axis)
+                      maximize (values (%look-extent look text style))))))))
+
+;;; Values at the ends of bars (0.19.0)
+
+(defun %bars-side-by-side (chart)
+  "The number of bars that CHART has beside each other in a category."
+  (if (eq :bar (chart-kind chart)) (length (chart-series chart)) 1))
+
+(defun %value-label-rooms (look chart entries left right bottom top)
+  "-> (values entries low high): what of ENTRIES (CHART-BAR-LABELS) is drawn, all or, where they
+would lie on each other, none; and the room they need in the plot box beyond the low and the
+high end of the value axis."
+  (if (null entries)
+      (values '() 0 0)
+      (let* ((style (%look-style look :text-s :fg))
+             (horizontal (%horizontal-p chart))
+             (height (nth-value 1 (%look-extent look "0" style)))
+             (across (if horizontal (- bottom top) (- right left)))
+             (along (if horizontal (- right left) (- bottom top)))
+             (band (/ across (multiple-value-bind (x y) (chart-categories chart) (length (or x y)))))
+             (n (%bars-side-by-side chart))
+             (pitch (if (= 1 n) band (/ (* 4/5 band) n)))
+             (negative (remove-if-not #'minusp entries :key #'third))
+             (positive (remove-if #'minusp entries :key #'third)))
+        (flet ((widest (entries)
+                 (reduce #'max entries
+                         :key (lambda (entry) (values (%look-extent look (fourth entry) style)))
+                         :initial-value 0)))
+          (let ((high (if horizontal
+                          ;; the margin of 16 at the right is for the labels too
+                          (max 0 (- (widest positive) 10))
+                          height))
+                (low (cond ((null negative) 0) (horizontal (+ (widest negative) 6)) (t height))))
+            (if (and (<= (if horizontal (* 2/3 height) (+ 2 (widest entries))) pitch)
+                     (<= (+ low high) (/ along 2)))
+                (values entries low high)
+                (values '() 0 0)))))))
+
+(defun %value-label-operations (look chart entries x-axis y-axis band)
+  "The texts of ENTRIES at the ends of the bars of CHART, whose categories are BAND apart."
+  (let* ((style (%look-style look :text-s :fg))
+         (horizontal (%horizontal-p chart))
+         (value-axis (if horizontal x-axis y-axis))
+         (share (/ (* 4/5 band) (%bars-side-by-side chart)))
+         (centres (make-hash-table :test #'equal)))
+    (loop for (category nil centre) in (%chart-axis-ticks (if horizontal y-axis x-axis))
+          do (setf (gethash category centres) centre))
+    (loop for (index category value text) in entries
+          for middle = (+ (gethash category centres) (* -2/5 band) (* share (+ (or index 0) 1/2)))
+          for end = (%axis-position value-axis value)
+          for low = (minusp value)
+          collect (if horizontal
+                      (%text-placed look text style (if low (- end 4) (+ end 4)) (if low 1 0) middle 1/2)
+                      (%text-placed look text style middle 1/2 end (if low 0 1))))))
+
+(defun %value-line-operations (look chart x-axis y-axis left right bottom top)
+  "A line through the plot at each tick of the value axis of CHART."
+  (if (%horizontal-p chart)
+      (loop for (nil nil x) in (%chart-axis-ticks x-axis) collect (%rule-line look x top x bottom))
+      (loop for (nil nil y) in (%chart-axis-ticks y-axis) collect (%rule-line look left y right y))))
 
 (defun chart-draw-parts (chart &key (measurer (make-fixed-measurer)) (theme *default-theme*)
                                  (scheme :light))
-  "CHART as draw lists, in parts: (:size (w h) :plot (x y w h) :title ops :x-axis ops :y-axis
-ops :series (ops ...) :legend ops :x-ticks ticks :y-ticks ticks), one draw list a series, a tick
-as (value label position). MEASURER places the text, THEME and SCHEME give its font and the
-colours. Every coordinate is a rational. A series' own colour must be #rrggbb: any other is
-INVALID-CHART with the field :SERIES. What is no chart, no measurer, no theme or no scheme is a
-TYPE-ERROR."
+  "CHART as draw lists, in parts: (:size (w h) :plot (x y w h) :value-lines ops :title ops
+:x-axis ops :y-axis ops :series (ops ...) :value-labels ops :legend ops :x-ticks ticks :y-ticks
+ticks), one draw list a series, a tick as (value label position). MEASURER places the text, THEME
+and SCHEME give its font and the colours. Every coordinate is a rational. A series' own colour
+must be #rrggbb: any other is INVALID-CHART with the field :SERIES. What is no chart, no
+measurer, no theme or no scheme is a TYPE-ERROR.
+
+No label of a tick is outside the picture: one of the x axis moves inwards, long ones of the y
+axis push the plot to the right. A category of horizontal bars longer than two fifths of the width
+is cut with an ellipsis; its tick has the whole name, for a tooltip."
   (check-type chart chart)
   (check-type measurer text-measurer)
   (check-type theme theme)
@@ -429,31 +543,56 @@ TYPE-ERROR."
          (x-label (axis-label (chart-x-axis chart)))
          (y-label (axis-label (chart-y-axis chart)))
          (legendp (%legend-shown-p chart))
+         (horizontal (%horizontal-p chart))
+         (bar-labels (when (chart-value-labels chart) (chart-bar-labels chart)))
          ;; the title pushes the legend and the plot down
          (shift (if title (+ 8 (nth-value 1 (%look-extent look title title-style))) 0))
-         (left (max (if y-label 72 56) (%category-room look chart)))
          (top (+ shift (if legendp 40 16)))
-         (right (max (1+ left) (- width 16)))
          (bottom (max (1+ top) (- height (if x-label 56 40)))))
-    (multiple-value-bind (x-axis y-axis series)
-        (%chart-plot (chart-kind chart) chart colors left right bottom top)
-      (list :size (list width height)
-            :plot (list left top (- right left) (- bottom top))
-            :title (when title (list (%text-placed look title title-style (/ width 2) 1/2 8 0)))
-            :x-axis (%x-axis-operations look x-axis x-label bottom height)
-            :y-axis (%y-axis-operations look y-axis y-label left)
-            :series series
-            :legend (when legendp
-                      (if (eq :heatmap (chart-kind chart))
-                          (%color-legend-operations look chart left (+ shift 6))
-                          (%legend-operations look all-series colors left (+ shift 6))))
-            :x-ticks (%chart-axis-ticks x-axis)
-            :y-ticks (%chart-axis-ticks y-axis)))))
+    (labels ((plot (left)
+               (let ((right (max (1+ left) (- width 16))))
+                 (multiple-value-bind (entries low high)
+                     (%value-label-rooms look chart bar-labels left right bottom top)
+                   (multiple-value-bind (x-axis y-axis series)
+                       (if horizontal
+                           (%chart-plot (chart-kind chart) chart colors
+                                        (+ left low) (- right high) bottom top)
+                           (%chart-plot (chart-kind chart) chart colors
+                                        left right (- bottom low) (+ top high)))
+                     (let ((needed (%tick-room look chart y-axis)))
+                       (if (< left needed)
+                           (plot needed)
+                           (parts left right entries x-axis y-axis series)))))))
+             (parts (left right entries x-axis y-axis series)
+               (list :size (list width height)
+                     :plot (list left top (- right left) (- bottom top))
+                     :value-lines (when (chart-value-lines chart)
+                                    (%value-line-operations look chart x-axis y-axis
+                                                            left right bottom top))
+                     :title (when title
+                              (list (%text-placed look title title-style (/ width 2) 1/2 8 0)))
+                     :x-axis (%x-axis-operations look x-axis x-label left right bottom width height)
+                     :y-axis (%y-axis-operations look y-axis y-label left bottom top)
+                     :series series
+                     :value-labels (when entries
+                                     (%value-label-operations
+                                      look chart entries x-axis y-axis
+                                      (/ (if horizontal (- bottom top) (- right left))
+                                         (length (%chart-axis-ticks (if horizontal y-axis x-axis))))))
+                     :legend (when legendp
+                               (if (eq :heatmap (chart-kind chart))
+                                   (%color-legend-operations look chart left (+ shift 6))
+                                   (%legend-operations look all-series colors left (+ shift 6))))
+                     :x-ticks (%chart-axis-ticks x-axis)
+                     :y-ticks (%chart-axis-ticks y-axis))))
+      (plot (max (if y-label 72 56) (%category-room look chart))))))
 
 (defun chart-draw-list (chart &key (measurer (make-fixed-measurer)) (theme *default-theme*)
                                 (scheme :light))
-  "The draw list of CHART: its title, x axis, y axis, each series in order and the legend, the
-parts of CHART-DRAW-PARTS, which has the arguments."
-  (destructuring-bind (&key title x-axis y-axis series legend &allow-other-keys)
+  "The draw list of CHART: the lines at its values, its title, x axis, y axis, each series in
+order, the values at the ends of its bars and the legend, the parts of CHART-DRAW-PARTS, which has
+the arguments."
+  (destructuring-bind (&key value-lines title x-axis y-axis series value-labels legend
+                       &allow-other-keys)
       (chart-draw-parts chart :measurer measurer :theme theme :scheme scheme)
-    (make-draw-list title x-axis y-axis series legend)))
+    (make-draw-list value-lines title x-axis y-axis series value-labels legend)))

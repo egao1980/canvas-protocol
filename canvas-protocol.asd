@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.18.0"
+  :version "0.19.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -152,7 +152,8 @@
                (:file "key-vectors-test")
                (:file "engels-test")
                ;; 0.16.0
-               (:file "chart-kinds-test"))
+               (:file "chart-kinds-test")
+               (:file "horizontal-bars-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

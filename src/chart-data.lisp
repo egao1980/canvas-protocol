@@ -5,7 +5,8 @@
 
 (defun chart-categories (chart)
   "-> (values x-categories y-categories) of a chart with categorical axes, in the order they
-first appear; the second list is a heat map's, else NIL."
+first appear. Bars and boxes have one of the two lists, the second when they are horizontal; a
+heat map has both."
   (check-type chart chart)
   (flet ((distinct (names)
            (let ((seen (make-hash-table :test #'equal)))
@@ -14,7 +15,10 @@ first appear; the second list is a heat map's, else NIL."
     (let ((keys (loop for series in (chart-series chart)
                       append (map 'list #'car (series-points series)))))
       (ecase (chart-kind chart)
-        ((:bar :stacked-bar :box) (values (distinct keys) '()))
+        ((:bar :stacked-bar :box)
+         (if (%horizontal-p chart)
+             (values '() (distinct keys))
+             (values (distinct keys) '())))
         (:heatmap (values (distinct (mapcar #'car keys)) (distinct (mapcar #'cdr keys))))))))
 
 (defun chart-stacks (chart)
@@ -29,6 +33,36 @@ bar stands, 0 or the end of the bar before it on the same side of 0."
                         for from = (gethash category ends 0)
                         collect (list category from
                                       (setf (gethash category ends) (+ from (%rat value))))))))
+
+(defun chart-bar-labels (chart)
+  "What the ends of the bars of CHART say, one (index category value text) each: INDEX is the
+number of the series; for a :STACKED-BAR chart it is NIL and VALUE the total of the stack on one
+side of 0, above it first. TEXT is VALUE in the format of the value axis. Another kind is
+INVALID-CHART."
+  (check-type chart chart)
+  (let* ((axis (chart-value-axis chart))
+         (print-value (%axis-labeller axis (if (eq :time (axis-scale axis)) #'format-time #'format-number))))
+    (flet ((entry (index category value)
+             (list index category value (funcall print-value value))))
+      (case (chart-kind chart)
+        (:bar (loop for series in (chart-series chart)
+                    for index from 0
+                    append (loop for (category . value) in (coerce (series-points series) 'list)
+                                 collect (entry index category (%rat value)))))
+        (:stacked-bar
+         (let ((above (make-hash-table :test #'equal))
+               (below (make-hash-table :test #'equal)))
+           (loop for stack in (chart-stacks chart)
+                 do (loop for (category from to) in stack
+                          do (setf (gethash category (if (< to from) below above)) to)))
+           (multiple-value-bind (x y) (chart-categories chart)
+             (loop for category in (or x y)
+                   for high = (gethash category above)
+                   for low = (gethash category below)
+                   when (and high (or (plusp high) (null low))) collect (entry nil category high)
+                     when low collect (entry nil category low)))))
+        (t (%invalid :value-labels "only bars have value labels, not a chart of the kind ~S"
+                     (chart-kind chart)))))))
 
 (defun %quantile (sorted part)
   "The value at PART (0 to 1) of the way through the vector SORTED, between two by proportion."
