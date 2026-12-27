@@ -1,7 +1,8 @@
 (in-package #:canvas-protocol)
 
 ;;; Conditions (CLHS 9). Every error canvas-protocol signals on purpose is a
-;;; CANVAS-ERROR. Restart names exported: USE-DEFAULT (coerce-param),
+;;; CANVAS-ERROR, which is theme-protocol's since 0.22.0, with CANVAS-THEME-ERROR
+;;; and CANVAS-UNKNOWN-TOKEN. Restart names exported: USE-DEFAULT (coerce-param),
 ;;; STRIP-VIOLATIONS (page, svg-fragment), USE-PLACEHOLDER (render of a chart);
 ;;; CL:USE-VALUE is offered by coerce-param, chart-node and the asset lookups.
 ;;;
@@ -20,11 +21,6 @@
 (defun %h4h0-pending (name)
   "Stub marker for the H4h-0 team-solve run. Not a CANVAS-ERROR on purpose."
   (error 'h4h0-pending :name name))
-
-(define-condition canvas-error (error)
-  ((message :initarg :message :initform nil :reader canvas-error-message))
-  (:report (lambda (c s)
-             (format s "Canvas error~@[: ~A~]" (canvas-error-message c)))))
 
 (define-condition canvas-no-resolver (canvas-error) ()
   (:default-initargs
@@ -118,22 +114,3 @@ Signalled like every coercion error: ERROR inside USE-VALUE and USE-DEFAULT."))
   ((chart :initarg :chart :initform nil :reader chart-backend-missing-chart))
   (:default-initargs
    :message "no chart backend: bind *chart-backend* (e.g. load canvas-backend-svg) or pass :backend"))
-
-;;; The theme as data (0.11.0, canvas-protocol#49)
-
-(define-condition canvas-theme-error (canvas-error) ()
-  (:documentation "A theme that does not hold together, a colour text that is not #rrggbb, a
-state the theme lacks, or a document PARSE-THEME-JSON cannot read as a theme."))
-
-(define-condition canvas-unknown-token (canvas-theme-error)
-  ((name :initarg :name :initform nil :reader canvas-unknown-token-name
-         :documentation "The name that was asked for."))
-  (:documentation "THEME-VALUE / THEME-CSS-VALUE of a name the theme has no token for.
-Restart USE-VALUE: its value is returned as the function's own result.")
-  (:report (lambda (c s)
-             (format s "Canvas error: the theme has no token ~S~@[: ~A~]"
-                     (canvas-unknown-token-name c) (canvas-error-message c)))))
-
-(defun %theme-error (control &rest args)
-  (error 'canvas-theme-error :message (let ((*print-pretty* nil))
-                                        (apply #'format nil control args))))

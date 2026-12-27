@@ -31,23 +31,32 @@ for something that is not a list.")
 
 ;;; Checks of one part. Each answers the part.
 
+(defun %draw-real-p (object)
+  "True for a real that a draw list can hold: finite, and not above 1e12 in magnitude."
+  (and (realp object)
+       (let ((magnitude (abs object))
+             (limit (if (floatp object) (float 1000000000000 object) 1000000000000)))
+         ;; A NaN is neither below the limit nor equal to it; comparing one may trap.
+         ;; Not <=, which some compilers turn into (not (> ...)).
+         (handler-case (or (< magnitude limit) (= magnitude limit))
+           (arithmetic-error () nil)))))
+
 (defun %check-real (value what)
-  ;; %THEME-REAL-P: finite and at most 1e12 in magnitude
-  (unless (%theme-real-p value) (%refuse value "~A must be a finite real: ~S" what value))
+  (unless (%draw-real-p value) (%refuse value "~A must be a finite real: ~S" what value))
   value)
 
 (defun %check-size (value what)
-  (unless (and (%theme-real-p value) (not (minusp value)))
+  (unless (and (%draw-real-p value) (not (minusp value)))
     (%refuse value "~A must be a real not below 0: ~S" what value))
   value)
 
 (defun %check-positive (value what)
-  (unless (and (%theme-real-p value) (plusp value))
+  (unless (and (%draw-real-p value) (plusp value))
     (%refuse value "~A must be a positive real: ~S" what value))
   value)
 
 (defun %check-fraction (value what)
-  (unless (and (%theme-real-p value) (<= 0 value 1))
+  (unless (and (%draw-real-p value) (<= 0 value 1))
     (%refuse value "~A must be a real from 0 to 1: ~S" what value))
   value)
 
@@ -173,7 +182,7 @@ is a bevel; :DASHES NIL or an even number of positive reals (on, off, ...), begu
                      :width (%check-positive width "the stroke's width")
                      :cap (%check-choice cap "the cap" '(:butt :round :square))
                      :join (%check-choice join "the join" '(:miter :round :bevel))
-                     :miter-limit (if (and (%theme-real-p miter-limit) (<= 1 miter-limit))
+                     :miter-limit (if (and (%draw-real-p miter-limit) (<= 1 miter-limit))
                                       miter-limit
                                       (%refuse miter-limit "the miter limit must be a real not below 1: ~S"
                                                miter-limit))
