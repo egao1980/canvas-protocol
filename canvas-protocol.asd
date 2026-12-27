@@ -1,5 +1,5 @@
 (defsystem "canvas-protocol"
-  :version "0.17.2"
+  :version "0.18.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -77,7 +77,7 @@
   :in-order-to ((test-op (test-op "canvas-protocol/tests"))))
 
 (defsystem "canvas-protocol/engels"
-  :version "0.17.2"
+  :version "0.18.0"
   :description "The engels stylesheet as the canvas theme :engels"
   :author "Nikolai Matiushev"
   :license "MIT"
