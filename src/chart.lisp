@@ -51,6 +51,20 @@
 ;;;   from its low end to its high end. LEGEND :AUTO shows the scale.
 ;;;   Bad COLOR-AXIS -> INVALID-CHART :color-axis.
 
+;;; 0.19.0 (canvas-protocol#80), three arguments of MAKE-CHART:
+;;; ORIENTATION :vertical (the default) or, for :bar and :stacked-bar, :horizontal: the y axis
+;;;   has the categories, the first at the top, and the x axis the values with its scale,
+;;;   bounds, ticks and format. HEIGHT is then by default as high as the rows need.
+;;;   Else INVALID-CHART :orientation.
+;;; VALUE-LABELS T: the value at the end of each bar, the total at the end of a stack
+;;;   (CHART-BAR-LABELS), for the two kinds of bars. Else INVALID-CHART :value-labels.
+;;; VALUE-LINES T: a line through the plot at each tick of the value axis (CHART-VALUE-AXIS),
+;;;   for every kind but :heatmap. Else INVALID-CHART :value-lines.
+;;; A chart backend names those of the three that it draws in CHART-BACKEND-CAPABILITIES;
+;;; RENDER-CHART refuses a chart that needs another, INVALID-CHART with the argument as field.
+
+(defparameter +bar-kinds+ '(:bar :stacked-bar))
+
 (defparameter +chart-kinds+ '(:line :bar :scatter :histogram :stacked-bar :box :heatmap))
 (defparameter +axis-scales+ '(:linear :log :time))
 (defparameter +series-marks+ '(:line :scatter :step :area)
@@ -76,6 +90,11 @@ lightness rises all the way, so it reads without colour vision.")
 
 (defclass chart-backend () ()
   (:documentation "Base class of chart backends."))
+
+(defgeneric chart-backend-capabilities (backend)
+  (:documentation "What of 0.19.0 BACKEND draws: a list of :HORIZONTAL-BARS, :VALUE-LABELS and
+:VALUE-LINES. RENDER-CHART refuses a chart that needs one that is not in it.")
+  (:method ((backend chart-backend)) '()))
 
 (defgeneric render-chart (backend chart &key)
   (:documentation "Render CHART with BACKEND to an html-protocol node."))
@@ -145,10 +164,31 @@ lightness rises all the way, so it reads without colour vision.")
    (width :initarg :width :initform 640 :reader chart-width)
    (height :initarg :height :initform 360 :reader chart-height)
    (bins :initarg :bins :initform 10 :reader chart-bins)
-   (color-axis :initarg :color-axis :reader chart-color-axis)))
+   (color-axis :initarg :color-axis :reader chart-color-axis)
+   (orientation :initarg :orientation :initform :vertical :reader chart-orientation)
+   (value-labels :initarg :value-labels :initform nil :reader chart-value-labels)
+   (value-lines :initarg :value-lines :initform nil :reader chart-value-lines)))
 
 (defun chart-p (object)
   (typep object 'chart))
+
+(defun %horizontal-p (chart)
+  (eq :horizontal (chart-orientation chart)))
+
+(defun chart-value-axis (chart)
+  "The AXIS that has the values of CHART: the x axis of horizontal bars, else the y axis."
+  (check-type chart chart)
+  (if (%horizontal-p chart) (chart-x-axis chart) (chart-y-axis chart)))
+
+(defmethod render-chart :before ((backend chart-backend) (chart chart) &key)
+  (loop with able = (chart-backend-capabilities backend)
+        for (capability field needed what)
+          in `((:horizontal-bars :orientation ,(%horizontal-p chart) "horizontal bars")
+               (:value-labels :value-labels ,(chart-value-labels chart) "values at the ends of bars")
+               (:value-lines :value-lines ,(chart-value-lines chart) "lines at the ticks of the values"))
+        when (and needed (not (member capability able)))
+          do (%invalid field "the chart backend ~A does not draw ~A"
+                       (class-name (class-of backend)) what)))
 
 (defun %invalid (field control &rest args)
   (error 'invalid-chart :field field :reason (apply #'format nil control args)))
@@ -241,17 +281,39 @@ lightness rises all the way, so it reads without colour vision.")
        (unless (every (lambda (v) (typep v '(integer 0))) reals)
          (%invalid field "a time scale needs non-negative integer values (universal times)"))))))
 
+(defun %validate-bar-options (chart)
+  (let* ((kind (chart-kind chart))
+         (bars (member kind +bar-kinds+)))
+    (unless (member (chart-orientation chart) '(:vertical :horizontal))
+      (%invalid :orientation "orientation must be :vertical or :horizontal: ~S"
+                (chart-orientation chart)))
+    (when (and (%horizontal-p chart) (not bars))
+      (%invalid :orientation "only bars can be horizontal, not a chart of the kind ~S" kind))
+    (loop for (field value) in `((:value-labels ,(chart-value-labels chart))
+                                 (:value-lines ,(chart-value-lines chart)))
+          unless (member value '(t nil))
+            do (%invalid field "~(~A~) must be T or NIL: ~S" field value))
+    (when (and (chart-value-labels chart) (not bars))
+      (%invalid :value-labels "only bars have value labels, not a chart of the kind ~S" kind))
+    (when (and (chart-value-lines chart) (eq kind :heatmap))
+      (%invalid :value-lines "a heat map has no value axis"))))
+
 (defun validate-chart (chart)
   "Return CHART or signal INVALID-CHART."
   (let ((kind (chart-kind chart))
         (series (chart-series chart)))
     (unless (member kind +chart-kinds+)
       (%invalid :kind "kind ~S is not one of ~S" kind +chart-kinds+))
+    (%validate-bar-options chart)
     (%validate-series kind series)
-    (%validate-chart-axis :x-axis (chart-x-axis chart) (%axis-values kind series :x))
-    (%validate-chart-axis :y-axis (chart-y-axis chart) (%axis-values kind series :y))
-    (when (and (eq kind :stacked-bar) (not (eq :linear (axis-scale (chart-y-axis chart)))))
-      (%invalid :y-axis "a stacked bar chart needs a linear scale: its bars start at 0"))
+    (let ((x-values (%axis-values kind series :x))
+          (y-values (%axis-values kind series :y)))
+      (when (%horizontal-p chart) (rotatef x-values y-values))
+      (%validate-chart-axis :x-axis (chart-x-axis chart) x-values)
+      (%validate-chart-axis :y-axis (chart-y-axis chart) y-values))
+    (when (and (eq kind :stacked-bar) (not (eq :linear (axis-scale (chart-value-axis chart)))))
+      (%invalid (if (%horizontal-p chart) :x-axis :y-axis)
+                "a stacked bar chart needs a linear scale: its bars start at 0"))
     (when (eq kind :heatmap)
       (when (rest series)
         (%invalid :series "a heat map takes one series, not ~D" (length series)))
@@ -299,11 +361,27 @@ lightness rises all the way, so it reads without colour vision.")
   (make-instance 'series :name name :points points :color color :labels labels
                          :mark mark :markers markers))
 
+(defun %rows-height (chart)
+  "The height of a chart of horizontal bars: 26 a category, 18 more for each further series of
+:BAR, and the room above and below the plot."
+  (+ (if (%legend-shown-p chart) 40 16)
+     (if (chart-title chart) 26 0)
+     (* (max 1 (length (nth-value 1 (chart-categories chart))))
+        (+ 8 (* 18 (if (eq :bar (chart-kind chart)) (length (chart-series chart)) 1))))
+     (if (axis-label (chart-x-axis chart)) 56 40)))
+
 (defun make-chart (kind &key series x-axis y-axis title description (legend :auto)
-                          (width 640) (height 360) (bins 10) color-axis)
-  (validate-chart
-   (make-instance 'chart :kind kind :series series
-                         :x-axis (or x-axis (make-axis)) :y-axis (or y-axis (make-axis))
-                         :title title :description description :legend legend
-                         :width width :height height :bins bins
-                         :color-axis (or color-axis (make-axis)))))
+                          (width 640) (height nil height-p) (bins 10) color-axis
+                          (orientation :vertical) value-labels value-lines)
+  "A validated CHART. See the file header. HEIGHT is 360, or what the rows of horizontal bars need."
+  (let ((chart (validate-chart
+                (make-instance 'chart :kind kind :series series
+                                      :x-axis (or x-axis (make-axis)) :y-axis (or y-axis (make-axis))
+                                      :title title :description description :legend legend
+                                      :width width :height (if height-p height 360) :bins bins
+                                      :color-axis (or color-axis (make-axis))
+                                      :orientation orientation
+                                      :value-labels value-labels :value-lines value-lines))))
+    (when (and (%horizontal-p chart) (not height-p))
+      (setf (slot-value chart 'height) (%rows-height chart)))
+    chart))

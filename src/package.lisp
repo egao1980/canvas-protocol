@@ -327,6 +327,12 @@
    #:key-event-chord
    #:key-chord-vectors-pathname
    #:input-secret-p
-   #:input-autocomplete))
+   #:input-autocomplete
+   #:chart-orientation
+   #:chart-value-labels
+   #:chart-value-lines
+   #:chart-value-axis
+   #:chart-bar-labels
+   #:chart-backend-capabilities))
 
 (in-package #:canvas-protocol)

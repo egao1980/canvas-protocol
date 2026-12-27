@@ -34,7 +34,10 @@
                                  :description (chart-description chart)
                                  :legend (chart-legend chart) :width (chart-width chart)
                                  :height (chart-height chart) :bins (chart-bins chart)
-                                 :color-axis (chart-color-axis chart)))
+                                 :color-axis (chart-color-axis chart)
+                                 :orientation (chart-orientation chart)
+                                 :value-labels (chart-value-labels chart)
+                                 :value-lines (chart-value-lines chart)))
 
 (defun %plotted-axis (chart field)
   "The %CHART-AXIS that CHART has for FIELD, :X-AXIS or :Y-AXIS; its positions mean nothing."
