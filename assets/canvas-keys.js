@@ -28,6 +28,13 @@
  * contenteditable, only that field itself is matched; otherwise every
  * [data-canvas-keys] element in the document is. When at least one element
  * matches, the keydown's default action is prevented.
+ *
+ * For a script of the page's own that handles keys itself, canvasKeys is a
+ * frozen object with the two functions the rules above are made of. Both only
+ * compute; neither listens nor sends an event.
+ *   canvasKeys.chord(event)   the chord of a key press, or null. It does not look
+ *                             at isComposing or defaultPrevented: the caller does.
+ *   canvasKeys.resolve(chord) the chord with Mod replaced for this platform.
  */
 (function () {
   "use strict";
@@ -134,4 +141,6 @@
       e.detail.parameters["key"] = t.detail.key;
     }
   });
+
+  globalThis.canvasKeys = Object.freeze({ chord: chord, resolve: resolve });
 })();
