@@ -1,5 +1,21 @@
 (defpackage #:canvas-protocol
   (:use #:cl)
+  ;; 0.22.0 (cl-stack#1391): the theme as data is theme-protocol's; the same symbols
+  (:import-from #:theme-protocol
+                #:canvas-error #:canvas-error-message
+                #:canvas-theme-error #:canvas-unknown-token #:canvas-unknown-token-name
+                #:theme #:make-theme #:derive-theme #:*default-theme*
+                #:theme-name #:theme-tokens #:theme-states #:theme-masks #:theme-styles #:theme-components
+                #:find-theme-token #:theme-value #:theme-css-value #:theme-annotation
+                #:theme-token #:make-theme-token #:theme-token-name #:theme-token-kind
+                #:theme-token-light #:theme-token-dark #:theme-token-css-name
+                #:theme-color #:make-theme-color #:parse-theme-color
+                #:theme-color-red #:theme-color-green #:theme-color-blue #:theme-color-alpha
+                #:theme-color-hex
+                #:theme-shadow #:make-theme-shadow
+                #:theme-shadow-x #:theme-shadow-y #:theme-shadow-blur #:theme-shadow-color
+                #:component-style #:theme-style-program #:theme-style-assumptions
+                #:theme-document #:theme-json #:parse-theme-json)
   (:nicknames #:stack-canvas #:canvas)
   (:export
    ;; conditions + restarts

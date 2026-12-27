@@ -1,9 +1,11 @@
 (defsystem "canvas-protocol"
-  :version "0.21.0"
+  :version "0.22.0"
   :description "Live HTML canvases for cl-stack: components, htmx helpers, freeze, chart model, engine SVG, uploads (H4h), draw lists"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "html-protocol" "0.2.0")
+  :depends-on (;; 0.22.0: the theme as data (cl-stack#1391)
+               (:version "theme-protocol" "0.1.0")
+               (:version "html-protocol" "0.2.0")
                (:version "css-protocol" "0.1.0")
                (:version "sse-protocol" "0.1.1")
                (:version "encoding-protocol" "0.2.0")
@@ -55,12 +57,7 @@
                              (:file "chart")
                              (:file "theme")
                              ;; 0.11.0: the theme as data (#49)
-                             (:file "theme-values")
-                             (:file "theme-rules")
-                             (:file "theme-model")
-                             (:file "theme-default")
                              (:file "theme-css")
-                             (:file "theme-json")
                              (:file "svg")
                              ;; 0.12.0: draw lists (#40)
                              (:file "draw-data")

@@ -722,3 +722,15 @@ button[aria-busy=\"true\"]::after { content: \"\"; width: 1em; height: 1em; bord
                   "THEME-DOCUMENT" "THEME-JSON" "PARSE-THEME-JSON"
                   "CANVAS-THEME-ERROR" "CANVAS-UNKNOWN-TOKEN" "CANVAS-UNKNOWN-TOKEN-NAME"))
     (ok (eq :external (nth-value 1 (find-symbol name :canvas-protocol))) name)))
+
+(deftest theme-symbols-are-theme-protocols
+  ;; 0.22.0 (cl-stack#1391): the theme moved; CANVAS:MAKE-THEME is THEME-PROTOCOL:MAKE-THEME
+  (let ((new '("THEME-WIDGETS" "WIDGET-THEME" "THEME-ANNOTATION" "THEME-VECTORS-PATHNAME")))
+    (do-external-symbols (symbol :theme-protocol)
+      (unless (member symbol new :test #'string=)
+        (ok (equal (list symbol :external)
+                   (multiple-value-list (find-symbol (symbol-name symbol) :canvas-protocol)))
+            (symbol-name symbol)))))
+  (testing "what needs the stylesheet stayed"
+    (dolist (name '("THEME-TOKEN-STYLESHEET" "THEME-TOKEN-CSS" "THEME-STYLESHEET" "*CANVAS-THEME*"))
+      (ok (null (find-symbol name :theme-protocol)) name))))
