@@ -25,8 +25,9 @@ function page(navigator) {
     querySelectorAll: () => [element]
   };
   class CustomEvent { constructor(type, init) { this.type = type; this.detail = init.detail; } }
-  vm.runInNewContext(script, { document, navigator, CustomEvent });
-  return (event, keys) => {
+  const context = { document, navigator, CustomEvent };
+  vm.runInNewContext(script, context);
+  const press = (event, keys) => {
     let sent = null, prevented = false;
     element = { getAttribute: () => keys, dispatchEvent: (e) => { sent = e.detail.key; } };
     listeners.keydown({ target: null, defaultPrevented: false,
@@ -34,6 +35,8 @@ function page(navigator) {
     check("default prevented", prevented, sent !== null);
     return sent;
   };
+  press.canvasKeys = context.canvasKeys;
+  return press;
 }
 
 function eventOf(chord) {
@@ -59,6 +62,20 @@ for (const r of vectors.resolve) {
   if (r.apple !== r.other) {
     check(`${r.chord}: the other key on Apple`, mac(eventOf(r.other), r.chord), null);
     check(`${r.chord}: the Apple key elsewhere`, linux(eventOf(r.apple), r.chord), null);
+  }
+}
+
+// 0.20.0: the two pure functions, for a page with a script of its own (#82).
+check("canvasKeys", Object.keys(linux.canvasKeys ?? {}).join(" "), "chord resolve");
+check("canvasKeys is frozen", Object.isFrozen(linux.canvasKeys ?? {}), true);
+if (linux.canvasKeys) {
+  // chord() does not look at isComposing: the caller does, as with defaultPrevented.
+  for (const e of vectors.events.filter((e) => !e.isComposing)) {
+    check(`chord ${JSON.stringify(e)}`, linux.canvasKeys.chord(e), e.chord);
+  }
+  for (const r of vectors.resolve) {
+    for (const p of [mac, macData, phone]) check(`resolve ${r.chord} on Apple`, p.canvasKeys.resolve(r.chord), r.apple);
+    for (const p of [windows, linux]) check(`resolve ${r.chord} elsewhere`, p.canvasKeys.resolve(r.chord), r.other);
   }
 }
 console.log(`${run} checks, ${failed} failed`);
