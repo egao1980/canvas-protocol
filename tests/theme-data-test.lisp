@@ -275,7 +275,60 @@ figure[data-chart-width=\"wide\"] svg { min-width: 480px; }")
 @media print {
   figure[data-chart] svg { min-width: 0; }
   [data-layout=\"grid\"]:has(figure[data-chart]) { --chart-least: 0px; }
-}")))
+}")
+    ("@media (max-width: 40rem) {"
+     . "/* Widgets: what floats, selects, opens and drags. By role, aria-*, popover and data-* only. */
+[hidden] { display: none !important; }
+/* A popover has no shade and stands where the view puts it; data-popover=\"center\" is the middle of the page. */
+[popover] { position: fixed; inset: auto; transform: none; margin: 0; max-height: calc(100vh - 16px); overflow: auto; color: var(--fg);
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
+[popover]:not(:popover-open) { display: none; }
+[popover][role=\"dialog\"] { width: max-content; max-width: min(26rem, calc(100vw - 32px)); padding: 10px 12px; box-shadow: var(--shadow); }
+[popover][data-popover=\"center\"] { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 16px; }
+[popover][role=\"listbox\"], [popover][role=\"menu\"] { z-index: 10; }
+/* A list fills its container; one that floats is no wider than a field. */
+[role=\"listbox\"] { list-style: none; margin: 0; padding: 4px; max-height: 24rem; overflow-y: auto;
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
+[popover][role=\"listbox\"] { max-width: min(32rem, calc(100vw - 16px)); }
+[role=\"tree\"]:has(> li > [data-row]) { max-height: 24rem; overflow-y: auto; }
+[role=\"option\"], [role=\"treeitem\"] > [data-row] { padding: 2px 6px; border-radius: 4px; cursor: default; user-select: none; }
+[role=\"option\"] > small { display: block; color: var(--muted); }
+[role=\"option\"]:hover:not([aria-disabled=\"true\"]), [role=\"treeitem\"] > [data-row]:hover { background: var(--hover); }
+[role=\"option\"][aria-selected=\"true\"], [role=\"treeitem\"][aria-selected=\"true\"] > [data-row] { background: var(--accent-soft); }
+[role=\"treeitem\"]:has(> [data-row]) { padding: 0; }
+[data-marker] { display: inline-block; width: 14px; color: var(--muted); }
+[aria-expanded=\"false\"] > [data-row] > [data-marker]::before { content: \"\\25B8\"; }
+[aria-expanded=\"true\"] > [data-row] > [data-marker]::before { content: \"\\25BE\"; }
+:focus-visible [data-active]:is([role=\"option\"], tr), :focus-visible [data-active] > [data-row], [popover] [data-active][role=\"option\"] {
+  outline: 2px solid var(--accent); outline-offset: calc(0px - 2px); }
+[aria-disabled=\"true\"] { opacity: 0.45; }
+[role=\"menuitemcheckbox\"]::before, [role=\"menuitemradio\"]::before, [role=\"menu\"]:has([aria-checked]) [role=\"menuitem\"]::before {
+  content: \"\"; width: 14px; }
+[role=\"menuitemcheckbox\"][aria-checked=\"true\"]::before { content: \"\\2713\"; }
+[role=\"menuitemradio\"][aria-checked=\"true\"]::before { content: \"\\2022\"; }
+/* A switch drawn as one, where the view asks for it: data-switch on the input. */
+input[data-switch] { appearance: none; box-sizing: border-box; width: calc(1.25em + 1em); height: 1.25em; padding: 2px;
+  border-radius: 1em; background: var(--line-strong); cursor: pointer; }
+input[data-switch]::before { content: \"\"; display: block; width: calc(1.25em - 2 * 2px); height: 100%; border-radius: 50%; background: var(--raised); }
+input[data-switch]:checked { background: var(--accent); }
+input[data-switch]:checked::before { margin-left: 1em; }
+@media (forced-colors: active) { input[data-switch] { appearance: auto; } input[data-switch]::before { content: none; } }
+details:has(> [role=\"menu\"]) { position: relative; }
+details > [role=\"menu\"] { position: absolute; z-index: 5; }
+nav:has(> details > [role=\"menu\"]) { display: flex; gap: 4px; }
+[data-split] > [role=\"separator\"] { flex: none; width: 8px; margin: 0; border: 0; background: var(--line); cursor: col-resize; touch-action: none; }
+[data-split=\"vertical\"] > [role=\"separator\"] { width: auto; height: 8px; cursor: row-resize; }
+[data-split] > [role=\"separator\"]:is(:hover, :focus-visible) { background: var(--accent); }
+[draggable=\"true\"] { cursor: grab; }
+[data-drop=\"on\"] { outline: 2px dashed var(--accent); }
+[data-drop=\"before\"] { box-shadow: 0 calc(0px - 2px) 0 var(--accent); }
+[data-drop=\"after\"] { box-shadow: 0 2px 0 var(--accent); }
+[aria-busy=\"true\"] { cursor: progress; }
+button[aria-busy=\"true\"]::after { content: \"\"; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: canvas-busy 1s linear infinite; }
+@keyframes canvas-busy { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { button[aria-busy=\"true\"]::after { animation: none; } }
+@media (max-width: 40rem) {")))
 
 (defun %look-of-0.10.0 ()
   "The hand-written rules of 0.10.0 with *LOOK-CHANGES* made."
