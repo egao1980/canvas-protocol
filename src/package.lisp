@@ -333,6 +333,13 @@
    #:chart-value-lines
    #:chart-value-axis
    #:chart-bar-labels
-   #:chart-backend-capabilities))
+   #:chart-backend-capabilities
+   #:draw-list-bounds
+   #:*drawing-backend*
+   #:drawing-backend
+   #:render-drawing
+   #:drawing-node
+   #:drawing-backend-missing
+   #:drawing-backend-missing-draw-list))
 
 (in-package #:canvas-protocol)
