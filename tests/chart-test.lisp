@@ -109,6 +109,23 @@
                             (render chart)))))
     (ok (signals (to-html chart) 'chart-backend-missing))))
 
+(defclass figure-backend (chart-backend) ())
+
+(defmethod render-chart ((backend figure-backend) chart &key)
+  (declare (ignore chart))
+  (el :figure '(:data-chart "line") (el :svg nil)))
+
+(deftest wide-chart-is-marked
+  ;; #74: the sheet gives a wide chart a larger least width, so its text stays readable
+  (flet ((html (&rest args)
+           (to-html (chart-node (apply #'make-chart :line :series (line-series) args)
+                                :backend (make-instance 'figure-backend)))))
+    (ok (string= "<figure data-chart=\"line\" data-chart-width=\"wide\"><svg></svg></figure>"
+                 (html)))
+    (ok (string= (html) (html :width 481)))
+    (ok (string= "<figure data-chart=\"line\"><svg></svg></figure>" (html :width 480)))
+    (ok (string= (html :width 480) (html :width 320)))))
+
 ;;; 0.6.0: per-series marks and markers (#24)
 
 (defun dense-points (n)
