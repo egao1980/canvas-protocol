@@ -13,5 +13,6 @@
     (ok (contains "figure[data-chart] svg{min-width:320px}" css))
     (ok (contains "figure[data-chart-width=\"wide\"] svg{min-width:480px}" css))
     (ok (string= (sha256-hex (theme-stylesheet :engels)) (asset-sha256 "canvas.css")))
+    (ok (contains "@media print{figure[data-chart] svg{min-width:0}}" css) "no least width in print (#76)")
     (ok (eq (theme-stylesheet :engels) (theme-stylesheet :engels)) "made once")
     (ok (contains css (freeze (lambda () (el :p nil "x")))))))

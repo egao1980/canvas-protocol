@@ -55,6 +55,17 @@
     (ok (contains "figure[data-chart] svg { max-width: 100%; min-width: 320px; height: auto; }" css))
     (ok (contains "figure[data-chart-width=\"wide\"] svg { min-width: 480px; }" css))))
 
+(deftest chart-grid-column-rules
+  (let ((css (canvas-stylesheet)))
+    (ok (contains "[data-layout=\"grid\"]:has(figure[data-chart]) { --chart-columns: 2; --chart-least: 320px;" css)
+        "a grid with charts: columns as they fit, at most the asked ones (#76)")
+    (ok (contains "[data-layout=\"grid\"]:has(figure[data-chart-width=\"wide\"]) { --chart-least: 480px; }" css))
+    (dolist (n '(1 3 4 5 6))
+      (ok (contains (format nil "[data-columns=\"~D\"]:has(figure[data-chart]) { --chart-columns: ~:*~D; }" n) css)))
+    (ok (contains "@media print {
+  figure[data-chart] svg { min-width: 0; }" css)
+        "no least width in print")))
+
 ;;; SVG camelCase names survive EL, RENDER, TO-HTML and FREEZE.
 
 (defun svg-canvas ()
